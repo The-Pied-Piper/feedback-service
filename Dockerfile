@@ -3,7 +3,7 @@
 # CI sets PYTHON_IMAGE to a plain tag (python:3.13-slim and so on) to run the checks on other
 # Python versions; those images are never shipped. The default names the pinned stage below.
 ARG PYTHON_IMAGE=base-default
-FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 AS base-default
+FROM python:3.15-slim@sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5 AS base-default
 FROM ${PYTHON_IMAGE} AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /app
