@@ -1,0 +1,242 @@
+# Tool configuration only. Dependencies live in requirements*.in (compiled to pinned requirements*.txt) and are pip-installed in Docker.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["migrations/versions", "tools/service_gen/templates"]
+
+[tool.ruff.lint]
+# INP001: a folder under app/ without __init__.py is invisible to the layer rules below
+# (the per-file ignores keep it to app/ and the repo's own folders).
+select = ["E", "F", "I", "UP", "B", "INP001"]
+
+[tool.ruff.lint.isort]
+# Stable import ordering whether or not app/ exists yet (it is created by init).
+known-first-party = ["app", "tools"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/generated/models.py" = ["E501"]
+"migrations/**" = ["INP001"]
+"tests/**" = ["INP001"]
+"service_scripts/**" = ["INP001"]
+"openapi/**" = ["INP001"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+exclude = ["migrations/versions", "tools/service_gen/templates"]
+
+[[tool.mypy.overrides]]
+module = ["connexion.*", "asyncpg.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["datamodel_code_generator.*"]
+implicit_reexport = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+# Layer rules, checked by `lint-imports` (part of ./dev.sh lint, once app/ exists).
+# Services own these: add contracts as the service grows.
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "layers"
+name = "Layers point inward"
+type = "layers"
+containers = ["app"]
+layers = [
+    # The command line, then the two composition roots (neither may import the other: the
+    # job runner must not load the web application), then the service's scheduled jobs (the
+    # job runner's), then the wiring both share.
+    "__main__",
+    "main | worker",
+    "scheduled_jobs",
+    "wiring",
+    "adapters",
+    "application",
+    "domain",
+]
+# Every other module under app must be named here or placed in a layer above, so a new
+# module cannot slip in unchecked: generated is the wire code, settings the configuration.
+exhaustive = true
+exhaustive_ignores = ["generated", "settings"]
+
+[[tool.importlinter.contracts]]
+id = "core-framework-free"
+name = "Domain and application know no framework, wire model, settings or event loop"
+type = "forbidden"
+source_modules = ["app.domain", "app.application"]
+forbidden_modules = [
+    "connexion",
+    "pydantic",
+    "pydantic_core",
+    "pydantic_settings",
+    "sqlalchemy",
+    "asyncpg",
+    "alembic",
+    "httpx",
+    "fastapi",
+    "jsonschema",
+    "starlette",
+    "asyncio",
+    "app.generated",
+    "app.settings",
+]
+
+[[tool.importlinter.contracts]]
+id = "outbound-wire-free"
+name = "Outbound adapters import no web framework or wire model directly"
+type = "forbidden"
+source_modules = ["app.adapters.outbound"]
+forbidden_modules = [
+    "connexion",
+    "fastapi",
+    "jsonschema",
+    "pydantic",
+    "starlette",
+    "app.generated",
+]
+# httpx is allowed here: an outbound adapter is where a client for another service lives.
+# Direct imports only: an outbound adapter may import app.settings, which uses pydantic_settings.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "adapters-sides"
+name = "Every adapter is inbound or outbound, and the two sides never import each other"
+type = "layers"
+containers = ["app.adapters"]
+layers = ["inbound | outbound"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+id = "adapters-depend-on-ports-only"
+name = "Adapters import ports, never services or scheduling (only the composition root knows them)"
+type = "forbidden"
+source_modules = ["app.adapters", "app.generated"]
+forbidden_modules = ["app.application.services", "app.application.scheduling"]
+
+[[tool.importlinter.contracts]]
+id = "application-sublayers"
+name = "Inside the application, services depend on scheduling and ports, never the reverse"
+type = "layers"
+containers = ["app.application"]
+layers = ["services", "scheduling", "ports"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+id = "generated-is-wire-only"
+name = "Generated code does not reach the application, domain, outbound adapters, settings or main"
+type = "forbidden"
+source_modules = ["app.generated"]
+forbidden_modules = [
+    "app.application",
+    "app.domain",
+    "app.adapters.outbound",
+    "app.settings",
+    "app.main",
+]
+# Direct imports only: handlers reach the application through the inbound adapter they call.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "settings-is-a-leaf"
+name = "Settings import nothing from the app"
+type = "forbidden"
+source_modules = ["app.settings"]
+forbidden_modules = [
+    "app.domain",
+    "app.application",
+    "app.adapters",
+    "app.generated",
+    "app.main",
+]
+
+[[tool.importlinter.contracts]]
+id = "inbound-no-persistence"
+name = "Inbound adapters never touch the database stack or settings"
+type = "forbidden"
+source_modules = ["app.adapters.inbound"]
+forbidden_modules = ["sqlalchemy", "asyncpg", "alembic", "app.settings"]
+
+[[tool.importlinter.contracts]]
+id = "main-wires-concretes-only"
+name = "Composition roots import concretes only: no port, domain module, DTO or validation library"
+type = "forbidden"
+source_modules = [
+    "app.__main__",
+    "app.main",
+    "app.worker",
+    "app.scheduled_jobs",
+    "app.wiring",
+]
+forbidden_modules = [
+    "pydantic",
+    "pydantic_core",
+    "app.domain",
+    "app.application.ports",
+    "app.generated.models",
+]
+# Direct imports only: main reaches these through the adapters and services it wires.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "worker-is-web-free"
+name = "The job runner loads no web framework, wire model or HTTP adapter, directly or indirectly"
+type = "forbidden"
+source_modules = ["app.worker"]
+forbidden_modules = [
+    "connexion",
+    "fastapi",
+    "starlette",
+    "uvicorn",
+    "app.generated",
+    "app.main",
+    "app.adapters.inbound.http_errors",
+]
+
+[[tool.importlinter.contracts]]
+id = "wiring-builds-no-inbound-adapters"
+name = "Shared wiring builds no inbound adapter: each root picks its own"
+type = "forbidden"
+source_modules = ["app.wiring"]
+forbidden_modules = ["app.adapters.inbound"]
+
+[[tool.importlinter.contracts]]
+id = "services-see-the-task-contract-only"
+name = "Services implement ScheduledTask but never reach the runner that calls it"
+type = "forbidden"
+source_modules = ["app.application.services"]
+forbidden_modules = ["app.application.scheduling.due_job_runner"]
+
+[[tool.importlinter.contracts]]
+id = "server-has-no-job-runner"
+name = "The HTTP server never loads the job runner's root, runner or entry-point adapters"
+type = "forbidden"
+source_modules = ["app.main"]
+forbidden_modules = [
+    "app.worker",
+    "app.scheduled_jobs",
+    "app.application.scheduling.due_job_runner",
+    "app.adapters.inbound.jobs_cli",
+]
+# Indirect imports count: a module the server reaches (wiring, an adapter) must not pull the
+# runner in either. Services may still name the task contract (`scheduling.task`).
+
+[[tool.importlinter.contracts]]
+id = "command-line-is-web-free"
+name = "The command line loads no web framework, wire model or HTTP adapter"
+type = "forbidden"
+source_modules = ["app.__main__"]
+forbidden_modules = [
+    "connexion",
+    "fastapi",
+    "starlette",
+    "app.generated",
+    "app.main",
+    "app.adapters.inbound.http_errors",
+]
