@@ -1,0 +1,70 @@
+"""Composition root for the HTTP server: wires services into adapters and creates the ASGI app.
+
+Together with `worker.py` (the job runner) and the shared `wiring.py`, this is where concrete
+implementations are chosen. Swap outbound adapters (databases, clients) there, never inside the
+domain or application layers.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from connexion import AsyncApp
+from connexion.resolver import Resolver
+
+from app.adapters.inbound import http_errors
+from app.adapters.inbound.status_adapter import StatusRequestAdapter
+from app.adapters.inbound.widgets_adapter import WidgetsRequestAdapter
+from app.adapters.outbound.db import DatabaseProbe
+from app.application.services.status_service import StatusService
+from app.application.services.widgets_service import WidgetsService
+from app.generated.handlers import Adapters, build_operations
+from app.settings import Settings
+from app.wiring import Wiring, build_wiring
+
+SPEC_PATH = Path(__file__).resolve().parent.parent / "openapi" / "openapi.yml"
+
+
+def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
+    """Construct outbound adapters -> services -> inbound request adapters.
+
+    Repositories take `wiring.session_factory` and are passed into the services they back.
+    A repository the job runner needs too belongs on `Wiring` (see `wiring.py`).
+    """
+    # The layer rules keep ports out of main, so for more probes pass them inline or as a
+    # tuple; a `list[ReadinessProbe]` annotation would import the port.
+    probes = [DatabaseProbe(wiring.engine)]
+    return Adapters(
+        status=StatusRequestAdapter(StatusService(probes)),
+        widgets=WidgetsRequestAdapter(WidgetsService()),
+    )
+
+
+def create_app(settings: Settings | None = None) -> AsyncApp:
+    settings = settings or Settings()
+    logging.basicConfig(level=settings.log_level)
+    wiring = build_wiring(settings)
+
+    @asynccontextmanager
+    async def lifespan(_: Any) -> AsyncIterator[None]:
+        yield
+        await wiring.dispose()
+
+    operations = build_operations(build_adapters(settings, wiring))
+    app = AsyncApp(__name__, lifespan=lifespan)
+    app.add_api(
+        SPEC_PATH,
+        resolver=Resolver(function_resolver=operations.__getitem__),
+        pythonic_params=True,
+        strict_validation=True,
+        validate_responses=settings.validate_responses,
+    )
+    http_errors.register_error_handlers(app)
+    return app
+
+
+app = create_app()
