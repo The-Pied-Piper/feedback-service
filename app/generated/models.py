@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 from typing import Annotated
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -14,28 +13,3 @@ class StatusOutput(BaseModel):
         populate_by_name=True,
     )
     status: Annotated[str, Field(examples=["ok"])]
-
-
-class CreateWidgetRequest(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    name: Annotated[str, Field(min_length=1)]
-    weight_grams: Annotated[int | None, Field(alias="weightGrams", ge=0)] = None
-
-
-class Widget(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    id: UUID
-    name: str
-    weight_grams: Annotated[int, Field(alias="weightGrams")]
-
-
-class WidgetPage(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    items: list[Widget]
-    next_page_token: Annotated[str | None, Field(alias="nextPageToken")] = None

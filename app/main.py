@@ -18,10 +18,8 @@ from connexion.resolver import Resolver
 
 from app.adapters.inbound import http_errors
 from app.adapters.inbound.status_adapter import StatusRequestAdapter
-from app.adapters.inbound.widgets_adapter import WidgetsRequestAdapter
 from app.adapters.outbound.db import DatabaseProbe
 from app.application.services.status_service import StatusService
-from app.application.services.widgets_service import WidgetsService
 from app.generated.handlers import Adapters, build_operations
 from app.settings import Settings
 from app.wiring import Wiring, build_wiring
@@ -40,7 +38,6 @@ def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
     probes = [DatabaseProbe(wiring.engine)]
     return Adapters(
         status=StatusRequestAdapter(StatusService(probes)),
-        widgets=WidgetsRequestAdapter(WidgetsService()),
     )
 
 

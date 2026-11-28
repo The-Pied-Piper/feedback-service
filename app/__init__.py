@@ -1,1 +1,1 @@
-"""Widget Service"""
+"""Feedback Service"""
