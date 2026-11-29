@@ -9,13 +9,16 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import String, Text, func, select
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.testclient import TestClient
 
 import app.main as main
 from app.adapters.inbound.data_removal_adapter import DataRemovalRequestAdapter
 from app.adapters.inbound.feedback_adapter import FeedbackRequestAdapter
 from app.adapters.inbound.status_adapter import StatusRequestAdapter
-from app.adapters.outbound.db import Base
+from app.adapters.outbound.clock import SystemClock
+from app.adapters.outbound.db import Base, SqlFeedbackStore, create_session_factory
+from app.adapters.outbound.id_generator import UuidGenerator
 from app.application.services.data_removal_service import RemoveFeedbackByEmail
 from app.application.services.feedback_service import ReceiveFeedback
 from app.application.services.status_service import StatusService
@@ -23,7 +26,7 @@ from app.domain.errors import StoreUnavailableError
 from app.domain.feedback import DataRemovalRequest, GeneralMessage, ReceivedFeedback
 from app.generated.handlers import Adapters
 from app.settings import Settings
-from app.wiring import Wiring, build_wiring
+from app.wiring import Wiring
 
 BASE = "/feedback/api/v1"
 LIMIT = 3
@@ -169,16 +172,15 @@ def test_the_address_is_never_logged_on_any_path(
 
 
 @pytest.fixture
-async def real_wiring() -> AsyncIterator[Wiring]:
-    wiring = build_wiring(Settings(hourly_message_limit=10**6))
-    try:
-        async with wiring.engine.connect() as connection:
-            await connection.execute(select(1))
-    except OSError:
-        await wiring.dispose()
-        pytest.skip("no database reachable")
-    yield wiring
-    await wiring.dispose()
+async def real_wiring(isolated: AsyncEngine) -> AsyncIterator[Wiring]:
+    factory = create_session_factory(isolated)
+    yield Wiring(
+        engine=isolated,
+        session_factory=factory,
+        clock=SystemClock(),
+        ids=UuidGenerator(),
+        feedback=SqlFeedbackStore(factory),
+    )
 
 
 async def text_columns_holding(wiring: Wiring, needle: str) -> int:

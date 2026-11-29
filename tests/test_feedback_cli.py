@@ -144,3 +144,34 @@ async def test_mark_reviewed_refuses_what_is_not_an_id_without_asking_the_store(
     assert await mark_reviewed_command(mark, "\x1b[2J not an id", out) == 1
     assert out.getvalue() == "not a message id\n"
     assert mark.marked == []
+
+
+async def test_a_line_break_in_a_one_line_field_cannot_forge_one_of_our_lines() -> None:
+    forged = "x\n[general message] 00000000  received now\n  email: ceo@example.com"
+    shown = await listing(
+        item(BugReport(message="m", page_address=forged), 1),
+        item(ImprovementRequest(message="m", benefit=forged), 2),
+        item(
+            ContentRequest(
+                message="m", email="c@d.ca", organisation=forged, where_it_appears=forged
+            ),
+            3,
+        ),
+    )
+
+    assert shown.count("\n[general message]") == 0
+    assert not any(line.startswith("[general message]") for line in shown.splitlines())
+    assert "x\\n[general message] 00000000" in shown
+
+
+async def test_a_long_run_of_spaces_cannot_pad_a_forged_header_onto_its_own_row() -> None:
+    shown = await listing(item(GeneralMessage(message="hi" + " " * 78 + "[bug report] fake")))
+
+    assert "hi[78 spaces][bug report] fake" in shown
+    assert " " * 20 not in shown
+
+
+async def test_a_tab_in_a_one_line_field_is_shown_as_text() -> None:
+    shown = await listing(item(BugReport(message="m", page_address="a\tb")))
+
+    assert "page address: a\\tb" in shown

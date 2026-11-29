@@ -9,6 +9,7 @@ lines. `list-feedback` is read-only; `mark-reviewed` is the only command that ch
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import TextIO
 from uuid import UUID
@@ -22,18 +23,27 @@ from app.domain.feedback import (
     ReceivedFeedback,
 )
 
+# A long run of spaces could pad a message so that, on a terminal of the right width, a forged
+# header would start a visual row; a run this long is shown as its length instead.
+_SPACE_RUN = re.compile(r" {20,}")
 
-def _visible(text: str) -> str:
+
+def _visible(text: str, *, multiline: bool = False) -> str:
     """The text with control, format, separator, surrogate and unassigned characters escaped.
 
-    A tab and a line break are kept by the caller; everything else is `\\xNN`, `\\uNNNN` or
-    `\\UNNNNNNNN`, and a backslash is doubled so an escape in a message cannot pass for ours.
+    A tab and a line break are kept when `multiline` (the message, whose lines are indented by the
+    caller); in a one-line field they are shown as `\\t` and `\\n`. A run of 20 or more spaces
+    is shown as `[N spaces]`. Everything else is
+    `\\xNN`, `\\uNNNN` or `\\UNNNNNNNN`, and a backslash is doubled so an escape in a message
+    cannot pass for ours.
     """
     shown: list[str] = []
     for character in text:
         code = ord(character)
         if character == "\\":
             shown.append("\\\\")
+        elif character in "\n\t" and not multiline:
+            shown.append("\\n" if character == "\n" else "\\t")
         elif character in "\n\t" or (
             unicodedata.category(character) not in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
             and not (unicodedata.category(character) == "Zs" and character != " ")
@@ -45,7 +55,7 @@ def _visible(text: str) -> str:
             shown.append(f"\\u{code:04x}")
         else:
             shown.append(f"\\U{code:08x}")
-    return "".join(shown)
+    return _SPACE_RUN.sub(lambda run: f"[{len(run.group())} spaces]", "".join(shown))
 
 
 def _line(label: str, value: str | None) -> str:
@@ -71,12 +81,13 @@ def _kind_and_extras(feedback: object) -> tuple[str, list[str]]:
 
 def _render(received: ReceivedFeedback) -> str:
     kind, extras = _kind_and_extras(received.feedback)
+    message = _visible(received.feedback.message, multiline=True)
     lines = [
         f"[{kind}] {received.id}  received {received.received_at.isoformat()}",
         _line("email", received.feedback.email),
         *extras,
         "  message:",
-        *(f"    | {part}" for part in _visible(received.feedback.message).split("\n")),
+        *(f"    | {part}" for part in message.split("\n")),
     ]
     return "\n".join(lines)
 

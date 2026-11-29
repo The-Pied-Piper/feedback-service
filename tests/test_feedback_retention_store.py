@@ -2,17 +2,16 @@
 dev database are never touched (skipped when no database is reachable)."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import app.worker as worker
+from app.adapters.outbound.clock import SystemClock
 from app.adapters.outbound.db import (
-    Base,
     BugReportRow,
     ContentRequestRow,
     GeneralMessageRow,
@@ -21,6 +20,7 @@ from app.adapters.outbound.db import (
     create_engine,
     create_session_factory,
 )
+from app.adapters.outbound.id_generator import UuidGenerator
 from app.domain.errors import StoreUnavailableError
 from app.domain.feedback import (
     BugReport,
@@ -31,6 +31,7 @@ from app.domain.feedback import (
     ReceivedFeedback,
 )
 from app.settings import Settings
+from app.wiring import Wiring
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 CUTOFF = NOW - timedelta(days=365)
@@ -48,26 +49,6 @@ KINDS: list[tuple[type[Row], Feedback]] = [
     ),
     (GeneralMessageRow, GeneralMessage(message="Hello", email="a@b.ca")),
 ]
-
-
-@pytest.fixture
-async def isolated() -> AsyncIterator[AsyncEngine]:
-    """The four tables in a schema made for this test and dropped after it."""
-    schema = f"test_{uuid4().hex}"
-    base = create_engine(Settings())
-    try:
-        async with base.begin() as connection:
-            await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
-    except OSError:
-        await base.dispose()
-        pytest.skip("no database reachable")
-    engine = base.execution_options(schema_translate_map={None: schema})
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-    yield engine
-    async with base.begin() as connection:
-        await connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
-    await base.dispose()
 
 
 @pytest.fixture
@@ -192,29 +173,39 @@ async def test_a_database_that_cannot_be_reached_raises_the_store_error() -> Non
         await engine.dispose()
 
 
-def test_the_review_commands_work_end_to_end(capsys: pytest.CaptureFixture[str]) -> None:
-    """Through the worker against the dev database; the one message it adds is its own and goes."""
-    email = f"e2e-{uuid4().hex}@example.ca"
-    item = received(GeneralMessage(message="Please add Yukon", email=email))
+def test_the_review_commands_work_end_to_end(
+    isolated: AsyncEngine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the worker, in the test's own schema. The worker runs its own event loop, so it
+    builds its engine inside that loop, as it does in production."""
+    schema = isolated.get_execution_options()["schema_translate_map"][None]
+    item = received(GeneralMessage(message="Please add Yukon", email="a@b.ca"))
 
-    async def with_store(action: Callable[[SqlFeedbackStore], Awaitable[object]]) -> None:
-        engine = create_engine(Settings())
+    def build_wiring(settings: Settings) -> Wiring:
+        engine = create_engine(settings).execution_options(schema_translate_map={None: schema})
+        factory = create_session_factory(engine)
+        return Wiring(
+            engine=engine,
+            session_factory=factory,
+            clock=SystemClock(),
+            ids=UuidGenerator(),
+            feedback=SqlFeedbackStore(factory),
+        )
+
+    async def save() -> None:
+        wiring = build_wiring(Settings())
         try:
-            await action(SqlFeedbackStore(create_session_factory(engine)))
+            await wiring.feedback.save(item)
         finally:
-            await engine.dispose()
+            await wiring.dispose()
 
-    try:
-        asyncio.run(with_store(lambda store: store.save(item)))
-    except OSError:
-        pytest.skip("no database reachable")
-    try:
-        assert worker.list_feedback() == 0
-        assert str(item.id) in capsys.readouterr().out
-        assert worker.mark_reviewed(str(item.id)) == 0
-        capsys.readouterr()
-        assert worker.list_feedback() == 0
-        assert str(item.id) not in capsys.readouterr().out
-        assert worker.mark_reviewed(str(uuid4())) == 1
-    finally:
-        asyncio.run(with_store(lambda store: store.delete_by_email(email)))
+    asyncio.run(save())
+    monkeypatch.setattr(worker, "build_wiring", build_wiring)
+
+    assert worker.list_feedback() == 0
+    assert str(item.id) in capsys.readouterr().out
+    assert worker.mark_reviewed(str(item.id)) == 0
+    capsys.readouterr()
+    assert worker.list_feedback() == 0
+    assert str(item.id) not in capsys.readouterr().out
+    assert worker.mark_reviewed(str(uuid4())) == 1

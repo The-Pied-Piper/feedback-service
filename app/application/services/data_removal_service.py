@@ -6,15 +6,12 @@ defeat the purpose) and the answer is the same whether or not anything matched.
 
 from __future__ import annotations
 
-from datetime import timedelta
-
 from app.application.ports.clock import Clock
 from app.application.ports.feedback_purger import FeedbackPurger
 from app.application.ports.feedback_writer import FeedbackWriter
+from app.application.services.feedback_service import CAP_WINDOW
 from app.domain.errors import InvalidFeedbackError, TooManyMessagesError
 from app.domain.feedback import DataRemovalRequest
-
-CAP_WINDOW = timedelta(hours=1)
 
 
 class RemoveFeedbackByEmail:
