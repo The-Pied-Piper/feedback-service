@@ -11,6 +11,7 @@ from app.domain.feedback import (
     WHERE_IT_APPEARS_MAX,
     BugReport,
     ContentRequest,
+    DataRemovalRequest,
     Feedback,
     GeneralMessage,
     ImprovementRequest,
@@ -172,3 +173,18 @@ def test_french_and_other_languages_pass() -> None:
         GeneralMessage(message="Bonjour, le taux d'imposition du Québec est erroné.").problems()
         == []
     )
+
+
+def test_a_removal_request_lowercases_and_trims_the_address_like_a_message_does() -> None:
+    request = DataRemovalRequest(email="  Sam.Smith@Example.CA ")
+
+    assert request.email == "sam.smith@example.ca"
+    assert request.email == GeneralMessage(message="Hi", email="  Sam.Smith@Example.CA ").email
+    assert request.problems() == []
+
+
+@pytest.mark.parametrize(
+    "email", ["", "   ", "nope", "a@b", "a b@c.ca", "a@b.ca\nx", "x" * 250 + "@b.ca"]
+)
+def test_a_removal_request_needs_an_email_address(email: str) -> None:
+    assert [p.field for p in DataRemovalRequest(email=email).problems()] == ["email"]

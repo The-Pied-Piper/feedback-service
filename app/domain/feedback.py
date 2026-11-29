@@ -176,6 +176,21 @@ class GeneralMessage(Feedback):
 
 
 @dataclass(frozen=True)
+class DataRemovalRequest:
+    """A request to delete every message sent from one email address. It is never kept."""
+
+    email: str
+
+    def __post_init__(self) -> None:
+        # The same tidying a message's email gets, so the two compare equal.
+        email = _clean(self.email)
+        object.__setattr__(self, "email", email.lower() if email else "")
+
+    def problems(self) -> list[Problem]:
+        return _email_problems(self.email or None, required=True)
+
+
+@dataclass(frozen=True)
 class ReceivedFeedback:
     """A message with the identity and time the application gave it when it arrived."""
 

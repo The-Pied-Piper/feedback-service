@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Annotated
 from uuid import UUID
 
@@ -67,6 +68,30 @@ class GeneralMessageInput(BaseModel):
     message: Annotated[str, Field(max_length=4000)]
     email: Annotated[str | None, Field(max_length=254)] = None
     website: Annotated[str | None, Field(description="Leave empty.")] = None
+
+
+class DataRemovalInput(BaseModel):
+    """
+    The address whose messages are to be deleted.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    email: Annotated[str, Field(max_length=254)]
+    website: Annotated[str | None, Field(description="Leave empty.")] = None
+
+
+class Status(StrEnum):
+    done = "done"
+
+
+class DataRemovalReceipt(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    status: Status
 
 
 class FeedbackReceipt(BaseModel):

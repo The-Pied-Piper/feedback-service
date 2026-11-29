@@ -10,9 +10,11 @@ import pytest
 from starlette.testclient import TestClient
 
 import app.main as main
+from app.adapters.inbound.data_removal_adapter import DataRemovalRequestAdapter
 from app.adapters.inbound.feedback_adapter import FeedbackRequestAdapter
 from app.adapters.inbound.status_adapter import StatusRequestAdapter
 from app.adapters.outbound.id_generator import UuidGenerator
+from app.application.services.data_removal_service import RemoveFeedbackByEmail
 from app.application.services.feedback_service import ReceiveFeedback
 from app.application.services.status_service import StatusService
 from app.domain.errors import StoreUnavailableError
@@ -48,7 +50,9 @@ def writer() -> MemoryWriter:
 def client(writer: MemoryWriter, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
         receive = ReceiveFeedback(writer, UuidGenerator(), wiring.clock, hourly_limit=LIMIT)
+        remove = RemoveFeedbackByEmail(wiring.feedback, writer, wiring.clock, hourly_limit=LIMIT)
         return Adapters(
+            data_removal=DataRemovalRequestAdapter(remove),
             feedback=FeedbackRequestAdapter(receive),
             status=StatusRequestAdapter(StatusService([])),
         )

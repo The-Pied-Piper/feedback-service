@@ -6,7 +6,7 @@ from app.adapters.outbound.db.feedback import (
     ContentRequestRow,
     GeneralMessageRow,
     ImprovementRequestRow,
-    SqlFeedbackWriter,
+    SqlFeedbackStore,
 )
 from app.adapters.outbound.db.health import DatabaseProbe
 from app.adapters.outbound.db.job_runs import JobRunRow, SqlJobRunStore
@@ -20,7 +20,7 @@ __all__ = [
     "GeneralMessageRow",
     "ImprovementRequestRow",
     "JobRunRow",
-    "SqlFeedbackWriter",
+    "SqlFeedbackStore",
     "SqlJobRunStore",
     "create_engine",
     "create_session_factory",

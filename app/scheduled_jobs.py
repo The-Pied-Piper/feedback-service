@@ -1,4 +1,4 @@
-"""The service's scheduled jobs: the one file you edit to add one. The template ships none.
+"""The service's scheduled jobs: the one file you edit to add one.
 
 Part of the job runner's composition root (`worker.py` calls `build_scheduled_jobs`). Like
 `build_adapters()` in `main.py` it constructs concretes only: repositories from `wiring`, then
@@ -7,7 +7,9 @@ your use cases, then the name and schedule each one runs under.
 
 from __future__ import annotations
 
+from app.adapters.inbound.cron import parse_cron
 from app.application.scheduling.task import ScheduledJob
+from app.application.services.purge_service import PurgeOldFeedback
 from app.settings import Settings
 from app.wiring import Wiring
 
@@ -31,4 +33,11 @@ def build_scheduled_jobs(settings: Settings, wiring: Wiring) -> tuple[ScheduledJ
     new row. Pass `stale_after=` for a task that can run longer than an hour. A repository that a
     request and a job both use belongs on `Wiring`.
     """
-    return ()
+    return (
+        # Nightly, at midnight UTC: the runner is fired then.
+        ScheduledJob(
+            "purge-old-feedback",
+            parse_cron("0 0 * * *"),
+            PurgeOldFeedback(wiring.feedback, wiring.clock),
+        ),
+    )
