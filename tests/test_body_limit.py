@@ -63,12 +63,11 @@ async def test_a_declared_length_over_the_limit_is_refused_unread() -> None:
     assert json.loads(sent[1]["body"])["error"]["code"] == 413
 
 
-async def test_a_declared_length_too_long_to_convert_is_refused_not_a_crash() -> None:
-    declared = b"0" * 5000 + b"44"
+async def test_a_length_padded_with_zeros_is_refused_not_passed_on() -> None:
+    sent, read = await run([(b"content-length", b"0" * 5000 + b"44")], [b"x" * 44])
 
-    sent, _ = await run([(b"content-length", declared)], [b""])
-
-    assert status(sent) == 200
+    assert status(sent) == 413
+    assert read == 0
 
 
 async def test_a_huge_declared_length_is_refused() -> None:

@@ -62,11 +62,12 @@ class BodyLimitMiddleware:
             await self._refuse(send)
 
     def _declared_too_large(self, declared: bytes) -> bool:
-        # Digits only; a length too long to convert is far over the cap anyway.
+        # A length is plain digits and never needs more than 12 of them. Anything longer is
+        # refused as it stands: a header padded with zeros would otherwise reach the framework,
+        # which cannot convert thousands of digits.
         if not declared.isdigit():
             return False
-        digits = declared.lstrip(b"0") or b"0"
-        return len(digits) > 12 or int(digits) > self._max_bytes
+        return len(declared) > 12 or int(declared) > self._max_bytes
 
     @staticmethod
     async def _refuse(send: Send) -> None:
