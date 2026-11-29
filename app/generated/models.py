@@ -4,8 +4,113 @@
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class BugReportInput(BaseModel):
+    """
+    What the visitor sent for a bug report.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    message: Annotated[str, Field(max_length=4000)]
+    page_address: Annotated[str | None, Field(max_length=500)] = None
+    email: Annotated[str | None, Field(max_length=254)] = None
+    website: Annotated[str | None, Field(description="Leave empty.")] = None
+
+
+class ImprovementInput(BaseModel):
+    """
+    What the visitor sent for a suggestion.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    message: Annotated[str, Field(max_length=4000)]
+    benefit: Annotated[str | None, Field(max_length=500)] = None
+    email: Annotated[str | None, Field(max_length=254)] = None
+    website: Annotated[str | None, Field(description="Leave empty.")] = None
+
+
+class ContentInput(BaseModel):
+    """
+    What the visitor sent to ask about our content.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    message: Annotated[str, Field(max_length=4000)]
+    email: Annotated[str, Field(max_length=254)]
+    organisation: Annotated[str | None, Field(max_length=200)] = None
+    where_it_appears: Annotated[str | None, Field(max_length=500)] = None
+    website: Annotated[str | None, Field(description="Leave empty.")] = None
+
+
+class GeneralMessageInput(BaseModel):
+    """
+    What the visitor sent for anything else.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    message: Annotated[str, Field(max_length=4000)]
+    email: Annotated[str | None, Field(max_length=254)] = None
+    website: Annotated[str | None, Field(description="Leave empty.")] = None
+
+
+class FeedbackReceipt(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    id: UUID
+
+
+class FieldViolation(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    field: str
+    description: str
+
+
+class Detail(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    field_type: Annotated[str, Field(alias="@type")]
+    field_violations: Annotated[list[FieldViolation] | None, Field(alias="fieldViolations")] = None
+
+
+class Error(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    code: int
+    status: str
+    message: str
+    details: list[Detail] | None = None
+
+
+class ErrorResponse(BaseModel):
+    """
+    The error shape of Google AIP-193.
+    """
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    error: Error
 
 
 class StatusOutput(BaseModel):

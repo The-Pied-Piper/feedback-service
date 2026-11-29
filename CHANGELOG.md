@@ -5,6 +5,10 @@ is listed under "Manual steps".
 
 ## Unreleased
 
+- Feedback receive path: four kinds (`BugReport`, `ImprovementRequest`, `ContentRequest`,
+  `GeneralMessage`) through one `ReceiveFeedback` service, four tables, spam-text rules, a
+  hidden trap field, an hourly cap of 30, and AIP-193 error bodies. The OpenAPI base path is now
+  `/feedback/api/v1`. Lint now includes ruff S608 (SQL built from text).
 - Scheduled jobs: tasks (use cases with `run()`) are paired with a name and cron schedule in
   `app/scheduled_jobs.py`; a runner in `application/scheduling`, a `run-due-jobs` command that
   runs what is due and records the last run of each job in a `job_runs` table.

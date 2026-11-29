@@ -8,17 +8,21 @@ domain or application layers.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from connexion import AsyncApp
+from connexion.middleware import MiddlewarePosition
 from connexion.resolver import Resolver
 
 from app.adapters.inbound import http_errors
+from app.adapters.inbound.body_limit import BodyLimitMiddleware
+from app.adapters.inbound.feedback_adapter import FeedbackRequestAdapter
 from app.adapters.inbound.status_adapter import StatusRequestAdapter
-from app.adapters.outbound.db import DatabaseProbe
+from app.adapters.outbound.db import DatabaseProbe, SqlFeedbackWriter
+from app.application.services.feedback_service import ReceiveFeedback
 from app.application.services.status_service import StatusService
 from app.generated.handlers import Adapters, build_operations
 from app.settings import Settings
@@ -36,7 +40,14 @@ def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
     # The layer rules keep ports out of main, so for more probes pass them inline or as a
     # tuple; a `list[ReadinessProbe]` annotation would import the port.
     probes = [DatabaseProbe(wiring.engine)]
+    receive_feedback = ReceiveFeedback(
+        SqlFeedbackWriter(wiring.session_factory),
+        wiring.ids,
+        wiring.clock,
+        hourly_limit=settings.hourly_message_limit,
+    )
     return Adapters(
+        feedback=FeedbackRequestAdapter(receive_feedback),
         status=StatusRequestAdapter(StatusService(probes)),
     )
 
@@ -44,10 +55,12 @@ def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
 def create_app(settings: Settings | None = None) -> AsyncApp:
     settings = settings or Settings()
     logging.basicConfig(level=settings.log_level)
+    # Connexion logs the value of a field that failed validation; a visitor's text is never logged.
+    logging.getLogger("connexion.validators.json").setLevel(logging.WARNING)
     wiring = build_wiring(settings)
 
     @asynccontextmanager
-    async def lifespan(_: Any) -> AsyncIterator[None]:
+    async def lifespan(_: Any) -> AsyncGenerator[None]:
         yield
         await wiring.dispose()
 
@@ -61,6 +74,11 @@ def create_app(settings: Settings | None = None) -> AsyncApp:
         validate_responses=settings.validate_responses,
     )
     http_errors.register_error_handlers(app)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        position=MiddlewarePosition.BEFORE_EXCEPTION,
+        max_bytes=settings.max_body_bytes,
+    )
     return app
 
 

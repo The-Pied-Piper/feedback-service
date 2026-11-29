@@ -9,7 +9,7 @@ in `tools/service_gen/` and is driven by `openapi/openapi.yml`.
 Everything runs in Docker via `./dev.sh`; no local Python needed.
 
 ```sh
-./dev.sh up            # app on http://localhost:8080/api/v1/ui + postgres on :5432
+./dev.sh up            # app on http://localhost:8080/feedback/api/v1/ui + postgres on :5432
 ./dev.sh docs          # open Swagger UI
 ./dev.sh migrate       # apply Alembic migrations
 ./dev.sh test          # pytest
@@ -33,6 +33,19 @@ Settings are read from the environment with the `APP_` prefix (see
 `app/settings.py`); `compose.yaml` sets `APP_DATABASE_URL` for the dev database.
 Copy `.env.example` to `.env` to change host ports or the log level.
 
+## Receiving feedback
+
+The website's Contact us form posts to four endpoints under `/feedback/api/v1`, one per kind:
+`POST /bug-reports`, `/improvement-requests`, `/content-requests`, `/general-messages`. Each
+answers `201` with only an id. One service, `ReceiveFeedback`, does the same steps for every kind:
+a filled hidden `website` field gets a fake id and nothing is kept; more than
+`APP_HOURLY_MESSAGE_LIMIT` (30) messages in the last hour in total answers `429`; the kind's own
+`problems()` decide `422` (limits, email required for content requests, control characters,
+spam-text rules in `app/domain/spam.py`); otherwise the message is stamped with an id and the
+time and saved to the kind's own table. Errors use the AIP-193 shape. What a visitor typed is
+never echoed back or logged (a failed save is re-raised without the driver's text, bodies over
+`APP_MAX_BODY_BYTES` get `413`, and any unexpected error logs only its class). Removal, the 12-month purge and reading messages are separate.
+
 ## Layout
 
 ```
@@ -42,7 +55,7 @@ app/
   main.py                      composition root for the HTTP server: services -> adapters -> app
   worker.py                    composition root for the job runner (no web framework)
   scheduled_jobs.py            your scheduled jobs: tasks paired with a name and a cron schedule
-  wiring.py                    what both share: engine, session factory, clock
+  wiring.py                    what both share: engine, session factory, clock, id generator, feedback writer
   settings.py
   generated/                   OWNED BY service-gen, never edit
     models.py                  Pydantic DTOs for every schema
