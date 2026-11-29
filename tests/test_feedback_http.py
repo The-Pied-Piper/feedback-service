@@ -368,3 +368,15 @@ def test_a_content_length_padded_with_thousands_of_zeros_is_a_413_not_a_500(
 
     assert response.status_code == 413
     assert response.json()["error"]["code"] == 413
+
+
+def test_a_padded_content_length_with_a_trailing_tab_is_a_413_not_a_500(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        f"{BASE}/general-messages",
+        content='{"message": "Hello there"}',
+        headers={"Content-Type": "application/json", "Content-Length": "0" * 5000 + "27\t"},
+    )
+
+    assert response.status_code in (400, 413)

@@ -70,6 +70,17 @@ async def test_a_length_padded_with_zeros_is_refused_not_passed_on() -> None:
     assert read == 0
 
 
+async def test_a_padded_length_with_trailing_whitespace_is_refused() -> None:
+    for tail in (b" ", b"\t", b" \t"):
+        sent, read = await run([(b"content-length", b"0" * 5000 + b"44" + tail)], [b"x" * 44])
+
+        assert status(sent) == 413
+        assert read == 0
+
+    sent, _ = await run([(b"content-length", b"44\t")], [b"x" * 44])
+    assert status(sent) == 200
+
+
 async def test_a_huge_declared_length_is_refused() -> None:
     sent, _ = await run([(b"content-length", b"9" * 5000)], [b""])
 

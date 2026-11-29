@@ -64,7 +64,9 @@ class BodyLimitMiddleware:
     def _declared_too_large(self, declared: bytes) -> bool:
         # A length is plain digits and never needs more than 12 of them. Anything longer is
         # refused as it stands: a header padded with zeros would otherwise reach the framework,
-        # which cannot convert thousands of digits.
+        # which cannot convert thousands of digits. Some parsers leave the optional spaces or
+        # tabs around the value on it, so those are trimmed first.
+        declared = declared.strip(b" \t")
         if not declared.isdigit():
             return False
         return len(declared) > 12 or int(declared) > self._max_bytes
