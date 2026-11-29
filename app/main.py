@@ -17,8 +17,10 @@ from connexion import AsyncApp
 from connexion.resolver import Resolver
 
 from app.adapters.inbound import http_errors
+from app.adapters.inbound.feedback_adapter import FeedbackRequestAdapter
 from app.adapters.inbound.status_adapter import StatusRequestAdapter
 from app.adapters.outbound.db import DatabaseProbe
+from app.application.services.feedback_service import ReceiveFeedback
 from app.application.services.status_service import StatusService
 from app.generated.handlers import Adapters, build_operations
 from app.settings import Settings
@@ -36,7 +38,11 @@ def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
     # The layer rules keep ports out of main, so for more probes pass them inline or as a
     # tuple; a `list[ReadinessProbe]` annotation would import the port.
     probes = [DatabaseProbe(wiring.engine)]
+    receive_feedback = ReceiveFeedback(
+        wiring.feedback, wiring.ids, wiring.clock, hourly_limit=settings.hourly_message_limit
+    )
     return Adapters(
+        feedback=FeedbackRequestAdapter(receive_feedback),
         status=StatusRequestAdapter(StatusService(probes)),
     )
 
@@ -44,6 +50,8 @@ def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
 def create_app(settings: Settings | None = None) -> AsyncApp:
     settings = settings or Settings()
     logging.basicConfig(level=settings.log_level)
+    # Connexion logs the value of a field that failed validation; a visitor's text is never logged.
+    logging.getLogger("connexion.validators.json").setLevel(logging.WARNING)
     wiring = build_wiring(settings)
 
     @asynccontextmanager

@@ -8,7 +8,8 @@ extend-exclude = ["migrations/versions", "tools/service_gen/templates"]
 [tool.ruff.lint]
 # INP001: a folder under app/ without __init__.py is invisible to the layer rules below
 # (the per-file ignores keep it to app/ and the repo's own folders).
-select = ["E", "F", "I", "UP", "B", "INP001"]
+# S608: SQL built from text; every statement binds its values instead.
+select = ["E", "F", "I", "UP", "B", "INP001", "S608"]
 
 [tool.ruff.lint.isort]
 # Stable import ordering whether or not app/ exists yet (it is created by init).

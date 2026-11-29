@@ -10,3 +10,5 @@ class Settings(BaseSettings):
     validate_responses: bool = True
     database_url: str = "postgresql+asyncpg://app:app@localhost:5432/app"
     database_echo: bool = False
+    # Messages of every kind the service takes in an hour; above it answers 429.
+    hourly_message_limit: int = 30

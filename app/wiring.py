@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.adapters.outbound.clock import SystemClock
-from app.adapters.outbound.db import create_engine, create_session_factory
+from app.adapters.outbound.db import SqlFeedbackWriter, create_engine, create_session_factory
+from app.adapters.outbound.id_generator import UuidGenerator
 from app.settings import Settings
 
 
@@ -22,6 +23,8 @@ class Wiring:
     engine: AsyncEngine
     session_factory: async_sessionmaker[AsyncSession]
     clock: SystemClock
+    ids: UuidGenerator
+    feedback: SqlFeedbackWriter
 
     async def dispose(self) -> None:
         await self.engine.dispose()
@@ -29,8 +32,11 @@ class Wiring:
 
 def build_wiring(settings: Settings) -> Wiring:
     engine = create_engine(settings)
+    session_factory = create_session_factory(engine)
     return Wiring(
         engine=engine,
-        session_factory=create_session_factory(engine),
+        session_factory=session_factory,
         clock=SystemClock(),
+        ids=UuidGenerator(),
+        feedback=SqlFeedbackWriter(session_factory),
     )

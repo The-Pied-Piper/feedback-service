@@ -6,7 +6,7 @@ with real tests as you go. Readiness may be 503 when no database is reachable.
 
 from starlette.testclient import TestClient
 
-BASE = "/api/v1"
+BASE = "/feedback/api/v1"
 
 
 def test_spec_is_served(client: TestClient) -> None:

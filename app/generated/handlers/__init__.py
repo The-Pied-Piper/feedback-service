@@ -10,7 +10,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from app.adapters.inbound.feedback_adapter import FeedbackRequestAdapter
 from app.adapters.inbound.status_adapter import StatusRequestAdapter
+from app.generated.handlers.feedback import FeedbackHandlers
 from app.generated.handlers.status import StatusHandlers
 
 
@@ -18,12 +20,18 @@ from app.generated.handlers.status import StatusHandlers
 class Adapters:
     """One inbound request adapter per spec tag; built in the composition root."""
 
+    feedback: FeedbackRequestAdapter
     status: StatusRequestAdapter
 
 
 def build_operations(adapters: Adapters) -> dict[str, Callable[..., Any]]:
+    feedback_handlers = FeedbackHandlers(adapters.feedback)
     status_handlers = StatusHandlers(adapters.status)
     return {
+        "createBugReport": feedback_handlers.create_bug_report,
+        "createImprovementRequest": feedback_handlers.create_improvement_request,
+        "createContentRequest": feedback_handlers.create_content_request,
+        "createGeneralMessage": feedback_handlers.create_general_message,
         "getLivez": status_handlers.get_livez,
         "getReadyz": status_handlers.get_readyz,
     }
