@@ -12,5 +12,6 @@ class Settings(BaseSettings):
     database_echo: bool = False
     # Messages of every kind the service takes in an hour; above it answers 429.
     hourly_message_limit: int = 30
-    # Largest request body taken, in bytes; a legal message is about 25 KB.
-    max_body_bytes: int = 32768
+    # Largest request body taken, in bytes. The longest legal body is about 62 KB when every
+    # character is escaped in JSON (\\uXXXX or a surrogate pair); unescaped it is about 25 KB.
+    max_body_bytes: int = 73728

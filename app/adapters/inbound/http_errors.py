@@ -70,6 +70,7 @@ def register_error_handlers(app: AsyncApp) -> None:
     app.add_error_handler(NotReadyError, _not_ready)
     app.add_error_handler(NotImplementedError, _not_implemented)
     app.add_error_handler(UnicodeDecodeError, _undecodable)
+    app.add_error_handler(RecursionError, _too_deep)
     app.add_error_handler(Exception, _unexpected)
 
 
@@ -144,6 +145,11 @@ def _bad_request(request: ConnexionRequest, exc: Exception) -> ConnexionResponse
 def _undecodable(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:
     """A body that is not UTF-8. The exception's text holds the whole body, so it is not logged."""
     return error_response(400, "Send the message as UTF-8 text.")
+
+
+def _too_deep(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:
+    """JSON nested far deeper than any message."""
+    return error_response(400, "The request does not match what this endpoint accepts.")
 
 
 def _unexpected(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:

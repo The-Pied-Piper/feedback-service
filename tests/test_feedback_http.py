@@ -276,7 +276,7 @@ def test_a_body_that_is_not_utf8_is_a_400_and_is_not_logged(
 
 
 def test_a_body_over_the_size_cap_is_a_413(client: TestClient, writer: MemoryWriter) -> None:
-    body = json.dumps({"message": "Hello there", "pad": " " * 40000})
+    body = json.dumps({"message": "Hello there", "pad": " " * 80000})
 
     response = client.post(
         f"{BASE}/general-messages", content=body, headers={"Content-Type": "application/json"}
@@ -344,3 +344,14 @@ def test_library_wording_is_never_sent_back(client: TestClient) -> None:
     assert response.status_code in (201, 400, 415)
     assert "GeneralMessage" not in response.text
     assert "pydantic" not in response.text.lower()
+
+
+def test_json_nested_far_too_deep_is_a_400_not_a_500(client: TestClient) -> None:
+    body = '{"a":' * 10000 + "1" + "}" * 10000
+
+    response = client.post(
+        f"{BASE}/general-messages", content=body, headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["status"] == "INVALID_ARGUMENT"

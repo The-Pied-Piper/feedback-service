@@ -1,8 +1,9 @@
 """Refuses a request body over a size, before anything reads or parses it.
 
-The largest legal message is about 25 KB, so the cap is far above that and far below what a
-stranger could otherwise make the service read and parse. Pure ASGI, so it runs ahead of the
-web framework and counts the bytes actually sent, not only the declared length.
+The longest legal body is about 62 KB (every character escaped in JSON), so the cap sits just
+above that and far below what a stranger could otherwise make the service read and parse.
+Pure ASGI, so it runs ahead of the web framework and counts the bytes actually sent, not only
+the declared length.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ class BodyLimitMiddleware:
             await self._app(scope, receive, send)
             return
         declared = dict(scope["headers"]).get(b"content-length")
-        if declared is not None and declared.isdigit() and int(declared) > self._max_bytes:
+        if declared is not None and self._declared_too_large(declared):
             await self._refuse(send)
             return
 
@@ -59,6 +60,13 @@ class BodyLimitMiddleware:
         await self._app(scope, limited_receive, guarded_send)
         if too_large and not started:
             await self._refuse(send)
+
+    def _declared_too_large(self, declared: bytes) -> bool:
+        # Digits only; a length too long to convert is far over the cap anyway.
+        if not declared.isdigit():
+            return False
+        digits = declared.lstrip(b"0") or b"0"
+        return len(digits) > 12 or int(digits) > self._max_bytes
 
     @staticmethod
     async def _refuse(send: Send) -> None:

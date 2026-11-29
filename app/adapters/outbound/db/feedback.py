@@ -84,8 +84,9 @@ def _row(received: ReceivedFeedback) -> Base:
 
 
 class SqlFeedbackWriter:
-    """A failure is re-raised as `StoreUnavailableError` without the driver's text, which can hold
-    the message and email being saved (`from None` drops the chained exception as well)."""
+    """A failure, including a database that cannot be reached, is re-raised as
+    `StoreUnavailableError` without the driver's text, which can hold the message and email being
+    saved (`from None` drops the chained exception as well)."""
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -94,7 +95,7 @@ class SqlFeedbackWriter:
         try:
             async with self._session_factory() as session, session.begin():
                 session.add(_row(received))
-        except SQLAlchemyError:
+        except (SQLAlchemyError, OSError):
             raise StoreUnavailableError("The message could not be saved.") from None
 
     async def count_since(self, since: datetime) -> int:
@@ -106,6 +107,6 @@ class SqlFeedbackWriter:
                     )
                     for table in _TABLES
                 ]
-        except SQLAlchemyError:
+        except (SQLAlchemyError, OSError):
             raise StoreUnavailableError("The messages could not be counted.") from None
         return sum(count or 0 for count in counts)

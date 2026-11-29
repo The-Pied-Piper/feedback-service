@@ -200,3 +200,21 @@ async def test_a_failed_save_raises_an_error_without_the_message_or_the_email(
     for shown in (str(caught.value), repr(caught.value), caplog.text):
         assert secret not in shown
         assert "private@example.ca" not in shown
+
+
+async def test_a_database_that_cannot_be_reached_raises_the_store_error() -> None:
+    engine = create_engine(Settings(database_url="postgresql+asyncpg://app:app@127.0.0.1:1/app"))
+    writer = SqlFeedbackWriter(create_session_factory(engine))
+    try:
+        with pytest.raises(StoreUnavailableError):
+            await writer.count_since(datetime(2099, 1, 1, tzinfo=UTC))
+        with pytest.raises(StoreUnavailableError):
+            await writer.save(
+                ReceivedFeedback(
+                    id=uuid4(),
+                    received_at=datetime(2099, 1, 1, tzinfo=UTC),
+                    feedback=GeneralMessage(message="Hello"),
+                )
+            )
+    finally:
+        await engine.dispose()

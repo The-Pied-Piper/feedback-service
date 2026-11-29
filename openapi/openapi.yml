@@ -53,8 +53,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "413":
+          $ref: "#/components/responses/TooLarge"
         "429":
           $ref: "#/components/responses/TooManyMessages"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /improvement-requests:
     post:
       tags: [Feedback]
@@ -78,8 +84,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "413":
+          $ref: "#/components/responses/TooLarge"
         "429":
           $ref: "#/components/responses/TooManyMessages"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /content-requests:
     post:
       tags: [Feedback]
@@ -103,8 +115,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "413":
+          $ref: "#/components/responses/TooLarge"
         "429":
           $ref: "#/components/responses/TooManyMessages"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /general-messages:
     post:
       tags: [Feedback]
@@ -128,8 +146,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "413":
+          $ref: "#/components/responses/TooLarge"
         "429":
           $ref: "#/components/responses/TooManyMessages"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 components:
   responses:
     BadRequest:
@@ -140,6 +164,24 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     Unprocessable:
       description: The message was refused; the violations name the field and say why in plain words.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooLarge:
+      description: "The request body is larger than any message can be."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServerError:
+      description: "Something went wrong on our side; nothing was kept."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unavailable:
+      description: "The message could not be kept right now. Try again later."
       content:
         application/json:
           schema:
