@@ -5,6 +5,12 @@ is listed under "Manual steps".
 
 ## Unreleased
 
+- Feedback retention and reading: the nightly `purge-old-feedback` job (365 days, all four
+  tables), `POST /data-removal-requests` (`RemoveFeedbackByEmail`: deletes by email, keeps no
+  record of the request, always answers `200 done`), and the `list-feedback` and `mark-reviewed`
+  commands (terminal-safe output). The Postgres adapter is now `SqlFeedbackStore` and also
+  implements the `FeedbackPurger` and `FeedbackReader` ports; it is built once on `Wiring`.
+  `server-has-no-job-runner` also names the new CLI adapter.
 - Feedback receive path: four kinds (`BugReport`, `ImprovementRequest`, `ContentRequest`,
   `GeneralMessage`) through one `ReceiveFeedback` service, four tables, spam-text rules, a
   hidden trap field, an hourly cap of 30, and AIP-193 error bodies. The OpenAPI base path is now

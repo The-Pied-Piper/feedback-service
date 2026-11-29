@@ -44,18 +44,33 @@ a filled hidden `website` field gets a fake id and nothing is kept; more than
 spam-text rules in `app/domain/spam.py`); otherwise the message is stamped with an id and the
 time and saved to the kind's own table. Errors use the AIP-193 shape. What a visitor typed is
 never echoed back or logged (a failed save is re-raised without the driver's text, bodies over
-`APP_MAX_BODY_BYTES` get `413`, and any unexpected error logs only its class). Removal, the 12-month purge and reading messages are separate.
+`APP_MAX_BODY_BYTES` get `413`, and any unexpected error logs only its class).
+
+## Keeping, removing and reading messages
+
+- **12-month purge.** `PurgeOldFeedback`, a scheduled task registered as `purge-old-feedback`
+  (nightly, midnight UTC), deletes messages older than 365 days from all four tables.
+- **Remove my data.** `POST /data-removal-requests` with an `email` runs `RemoveFeedbackByEmail`,
+  which deletes every message with that address (any capitalisation) from all four tables, right
+  away. There are no backups, so they are gone. The request is not stored or logged, no email is
+  sent, and the answer is always `200 {"status": "done"}` whether or not anything matched. The
+  hidden `website` field and the hourly cap apply as on the receive endpoints; if the delete itself
+  fails the answer is `503`, never "done". Messages sent without an email cannot be linked to
+  anyone and fall to the purge.
+- **Reading.** `python -m app list-feedback` prints the messages not yet reviewed, labelled by
+  kind, with control characters and terminal escape codes shown as visible text. It changes
+  nothing. After writing the issue from a message, `python -m app mark-reviewed ID` marks it.
 
 ## Layout
 
 ```
 openapi/openapi.yml            the contract; edit this first
 app/
-  __main__.py                  `python -m app serve | run-due-jobs`
+  __main__.py                  `python -m app serve | run-due-jobs | list-feedback | mark-reviewed`
   main.py                      composition root for the HTTP server: services -> adapters -> app
   worker.py                    composition root for the job runner (no web framework)
   scheduled_jobs.py            your scheduled jobs: tasks paired with a name and a cron schedule
-  wiring.py                    what both share: engine, session factory, clock, id generator, feedback writer
+  wiring.py                    what both share: engine, session factory, clock, id generator, feedback store
   settings.py
   generated/                   OWNED BY service-gen, never edit
     models.py                  Pydantic DTOs for every schema
@@ -64,6 +79,7 @@ app/
     inbound/<tag>_adapter.py   DTO -> domain object -> port; domain result -> DTO
     inbound/cron.py            cron text -> Schedule (called by scheduled_jobs.py)
     inbound/jobs_cli.py        the run-due-jobs command
+    inbound/feedback_cli.py    the list-feedback and mark-reviewed commands
     outbound/db/               async SQLAlchemy engine, `Base`, ORM models, repositories, DatabaseProbe,
                                job_runs.py (the job store); outbound/clock.py SystemClock
   application/
@@ -112,7 +128,7 @@ Add a job in `app/scheduled_jobs.py`: a task (a use case of yours with
 (`ScheduledJob("purge", parse_cron("0 0 * * *"), PurgeOldMessages(...))`, `parse_cron` from
 `app/adapters/inbound/cron.py`), returned from `build_scheduled_jobs()`. `./dev.sh run-due-jobs` runs whatever is due, once; in production something
 outside the service fires `python -m app run-due-jobs` (the `jobs` image target) on a
-clock, for example at midnight UTC. Runs are recorded in the `job_runs` table. This service has no jobs yet. Details: the
+clock, for example at midnight UTC. Runs are recorded in the `job_runs` table. This service's one job is `purge-old-feedback`. Details: the
 template's README, "Scheduled jobs".
 
 ## Health checks

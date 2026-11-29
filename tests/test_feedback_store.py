@@ -14,7 +14,7 @@ from app.adapters.outbound.db import (
     ContentRequestRow,
     GeneralMessageRow,
     ImprovementRequestRow,
-    SqlFeedbackWriter,
+    SqlFeedbackStore,
     create_engine,
     create_session_factory,
 )
@@ -76,8 +76,8 @@ async def engine(base_time: datetime) -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.fixture
-def writer(engine: AsyncEngine) -> SqlFeedbackWriter:
-    return SqlFeedbackWriter(create_session_factory(engine))
+def writer(engine: AsyncEngine) -> SqlFeedbackStore:
+    return SqlFeedbackStore(create_session_factory(engine))
 
 
 def received(
@@ -97,7 +97,7 @@ async def rows[T: Row](engine: AsyncEngine, table: type[T], id_: UUID) -> list[T
 
 
 async def test_each_kind_goes_to_its_own_table_with_its_own_columns(
-    writer: SqlFeedbackWriter, engine: AsyncEngine, base_time: datetime
+    writer: SqlFeedbackStore, engine: AsyncEngine, base_time: datetime
 ) -> None:
     bug = received(base_time, BugReport(message="Wrong", page_address="/ontario/", email="a@b.ca"))
     improvement = received(base_time, ImprovementRequest(message="More", benefit="Faster"))
@@ -135,7 +135,7 @@ async def test_each_kind_goes_to_its_own_table_with_its_own_columns(
 
 
 async def test_count_since_counts_every_kind_from_the_moment_given(
-    writer: SqlFeedbackWriter, base_time: datetime
+    writer: SqlFeedbackStore, base_time: datetime
 ) -> None:
     await writer.save(received(base_time, BugReport(message="Old"), minutes=-90))
     await writer.save(received(base_time, BugReport(message="In"), minutes=-30))
@@ -151,7 +151,7 @@ async def test_count_since_counts_every_kind_from_the_moment_given(
 
 
 async def test_a_message_made_of_sql_is_stored_and_read_back_unchanged(
-    writer: SqlFeedbackWriter, engine: AsyncEngine, base_time: datetime
+    writer: SqlFeedbackStore, engine: AsyncEngine, base_time: datetime
 ) -> None:
     attack = "'; DROP TABLE general_messages; --\" OR 1=1; SELECT pg_sleep(1) /* \\ $1 %s :id */"
     item = received(base_time, GeneralMessage(message=attack, email="x'y@z.ca"))
@@ -181,7 +181,7 @@ async def test_email_is_indexed_in_every_table(engine: AsyncEngine) -> None:
 
 
 async def test_a_failed_save_raises_an_error_without_the_message_or_the_email(
-    writer: SqlFeedbackWriter, base_time: datetime, caplog: pytest.LogCaptureFixture
+    writer: SqlFeedbackStore, base_time: datetime, caplog: pytest.LogCaptureFixture
 ) -> None:
     first = received(base_time, GeneralMessage(message="first", email="a@b.ca"))
     await writer.save(first)
@@ -204,7 +204,7 @@ async def test_a_failed_save_raises_an_error_without_the_message_or_the_email(
 
 async def test_a_database_that_cannot_be_reached_raises_the_store_error() -> None:
     engine = create_engine(Settings(database_url="postgresql+asyncpg://app:app@127.0.0.1:1/app"))
-    writer = SqlFeedbackWriter(create_session_factory(engine))
+    writer = SqlFeedbackStore(create_session_factory(engine))
     try:
         with pytest.raises(StoreUnavailableError):
             await writer.count_since(datetime(2099, 1, 1, tzinfo=UTC))

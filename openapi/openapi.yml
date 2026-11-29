@@ -154,6 +154,40 @@ paths:
           $ref: "#/components/responses/ServerError"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /data-removal-requests:
+    post:
+      tags: [DataRemoval]
+      summary: Delete every message sent from an email address.
+      description: >-
+        Deletes the messages right away. Nothing is kept about the request, and the answer is the
+        same whether or not anything matched, so it cannot be used to learn whether an address
+        wrote to us.
+      operationId: createDataRemovalRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataRemovalInput"
+      responses:
+        "200":
+          description: Done. The same answer whether or not any message matched.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataRemovalReceipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "429":
+          $ref: "#/components/responses/TooManyMessages"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 components:
   responses:
     BadRequest:
@@ -269,6 +303,26 @@ components:
           type: string
           nullable: true
           description: Leave empty.
+    DataRemovalInput:
+      type: object
+      description: The address whose messages are to be deleted.
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+        website:
+          type: string
+          nullable: true
+          description: Leave empty.
+    DataRemovalReceipt:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [done]
     FeedbackReceipt:
       type: object
       required: [id]

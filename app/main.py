@@ -19,9 +19,11 @@ from connexion.resolver import Resolver
 
 from app.adapters.inbound import http_errors
 from app.adapters.inbound.body_limit import BodyLimitMiddleware
+from app.adapters.inbound.data_removal_adapter import DataRemovalRequestAdapter
 from app.adapters.inbound.feedback_adapter import FeedbackRequestAdapter
 from app.adapters.inbound.status_adapter import StatusRequestAdapter
-from app.adapters.outbound.db import DatabaseProbe, SqlFeedbackWriter
+from app.adapters.outbound.db import DatabaseProbe
+from app.application.services.data_removal_service import RemoveFeedbackByEmail
 from app.application.services.feedback_service import ReceiveFeedback
 from app.application.services.status_service import StatusService
 from app.generated.handlers import Adapters, build_operations
@@ -41,12 +43,19 @@ def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
     # tuple; a `list[ReadinessProbe]` annotation would import the port.
     probes = [DatabaseProbe(wiring.engine)]
     receive_feedback = ReceiveFeedback(
-        SqlFeedbackWriter(wiring.session_factory),
+        wiring.feedback,
         wiring.ids,
         wiring.clock,
         hourly_limit=settings.hourly_message_limit,
     )
+    remove_feedback = RemoveFeedbackByEmail(
+        wiring.feedback,
+        wiring.feedback,
+        wiring.clock,
+        hourly_limit=settings.hourly_message_limit,
+    )
     return Adapters(
+        data_removal=DataRemovalRequestAdapter(remove_feedback),
         feedback=FeedbackRequestAdapter(receive_feedback),
         status=StatusRequestAdapter(StatusService(probes)),
     )

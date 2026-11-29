@@ -10,8 +10,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from app.adapters.inbound.data_removal_adapter import DataRemovalRequestAdapter
 from app.adapters.inbound.feedback_adapter import FeedbackRequestAdapter
 from app.adapters.inbound.status_adapter import StatusRequestAdapter
+from app.generated.handlers.data_removal import DataRemovalHandlers
 from app.generated.handlers.feedback import FeedbackHandlers
 from app.generated.handlers.status import StatusHandlers
 
@@ -20,14 +22,17 @@ from app.generated.handlers.status import StatusHandlers
 class Adapters:
     """One inbound request adapter per spec tag; built in the composition root."""
 
+    data_removal: DataRemovalRequestAdapter
     feedback: FeedbackRequestAdapter
     status: StatusRequestAdapter
 
 
 def build_operations(adapters: Adapters) -> dict[str, Callable[..., Any]]:
+    data_removal_handlers = DataRemovalHandlers(adapters.data_removal)
     feedback_handlers = FeedbackHandlers(adapters.feedback)
     status_handlers = StatusHandlers(adapters.status)
     return {
+        "createDataRemovalRequest": data_removal_handlers.create_data_removal_request,
         "createBugReport": feedback_handlers.create_bug_report,
         "createImprovementRequest": feedback_handlers.create_improvement_request,
         "createContentRequest": feedback_handlers.create_content_request,
