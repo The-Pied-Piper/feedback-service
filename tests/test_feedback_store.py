@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete, inspect, select, text
+from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.adapters.outbound.db import (
@@ -18,6 +18,7 @@ from app.adapters.outbound.db import (
     create_engine,
     create_session_factory,
 )
+from app.domain.errors import StoreUnavailableError
 from app.domain.feedback import (
     BugReport,
     ContentRequest,
@@ -34,35 +35,43 @@ TABLES: list[type[Row]] = [
     ContentRequestRow,
     GeneralMessageRow,
 ]
-# A moment far from any real row, so counts see only what a test saved.
-BASE_TIME = datetime(2099, 1, 1, tzinfo=UTC) + timedelta(minutes=uuid4().int % 100000)
 
 
 @pytest.fixture
-async def engine() -> AsyncIterator[AsyncEngine]:
+def base_time() -> datetime:
+    """A moment far from any real row and from other runs, so counts see only what a test saved."""
+    return datetime(2099, 1, 1, tzinfo=UTC) + timedelta(minutes=uuid4().int % 50_000_000)
+
+
+@pytest.fixture
+async def engine(base_time: datetime) -> AsyncIterator[AsyncEngine]:
     engine = create_engine(Settings())
+    created: list[type[Row]] = []
     try:
         async with engine.begin() as connection:
             await connection.execute(text("SELECT 1"))
-            # The tables come from the migrations. Create the missing ones here, and drop only
-            # those afterwards, so a later `alembic upgrade head` still works.
-            existing = await connection.run_sync(
-                lambda sync: {name for name in inspect(sync).get_table_names()}
-            )
-            missing = [
-                Base.metadata.tables[t.__tablename__]
-                for t in TABLES
-                if t.__tablename__ not in existing
-            ]
-            await connection.run_sync(lambda sync: Base.metadata.create_all(sync, missing))
+            # The tables come from the migrations. Create a missing one here, and drop it
+            # afterwards only if this fixture made it and nobody else has rows in it.
+            existing = set(await connection.run_sync(lambda c: inspect(c).get_table_names()))
+            created = [t for t in TABLES if t.__tablename__ not in existing]
+            tables = [Base.metadata.tables[t.__tablename__] for t in created]
+            await connection.run_sync(lambda c: Base.metadata.create_all(c, tables))
     except OSError:
         await engine.dispose()
         pytest.skip("no database reachable")
     yield engine
     async with engine.begin() as connection:
         for table in TABLES:
-            await connection.execute(delete(table).where(table.created_at >= BASE_TIME))
-        await connection.run_sync(lambda sync: Base.metadata.drop_all(sync, missing))
+            await connection.execute(
+                delete(table).where(
+                    table.created_at >= base_time - timedelta(hours=3),
+                    table.created_at <= base_time + timedelta(hours=3),
+                )
+            )
+        for table in created:
+            remaining = await connection.scalar(select(func.count()).select_from(table))
+            if remaining == 0:
+                await connection.run_sync(Base.metadata.tables[table.__tablename__].drop)
     await engine.dispose()
 
 
@@ -72,10 +81,12 @@ def writer(engine: AsyncEngine) -> SqlFeedbackWriter:
 
 
 def received(
-    feedback: BugReport | ImprovementRequest | ContentRequest | GeneralMessage, minutes: int = 0
+    base_time: datetime,
+    feedback: BugReport | ImprovementRequest | ContentRequest | GeneralMessage,
+    minutes: int = 0,
 ) -> ReceivedFeedback:
     return ReceivedFeedback(
-        id=uuid4(), received_at=BASE_TIME + timedelta(minutes=minutes), feedback=feedback
+        id=uuid4(), received_at=base_time + timedelta(minutes=minutes), feedback=feedback
     )
 
 
@@ -86,16 +97,17 @@ async def rows[T: Row](engine: AsyncEngine, table: type[T], id_: UUID) -> list[T
 
 
 async def test_each_kind_goes_to_its_own_table_with_its_own_columns(
-    writer: SqlFeedbackWriter, engine: AsyncEngine
+    writer: SqlFeedbackWriter, engine: AsyncEngine, base_time: datetime
 ) -> None:
-    bug = received(BugReport(message="Wrong", page_address="/ontario/", email="a@b.ca"))
-    improvement = received(ImprovementRequest(message="More", benefit="Faster"))
+    bug = received(base_time, BugReport(message="Wrong", page_address="/ontario/", email="a@b.ca"))
+    improvement = received(base_time, ImprovementRequest(message="More", benefit="Faster"))
     content = received(
+        base_time,
         ContentRequest(
             message="May we?", email="c@d.ca", organisation="A Club", where_it_appears="Newsletter"
-        )
+        ),
     )
-    general = received(GeneralMessage(message="Hello"))
+    general = received(base_time, GeneralMessage(message="Hello"))
     for item in (bug, improvement, content, general):
         await writer.save(item)
 
@@ -123,31 +135,33 @@ async def test_each_kind_goes_to_its_own_table_with_its_own_columns(
 
 
 async def test_count_since_counts_every_kind_from_the_moment_given(
-    writer: SqlFeedbackWriter,
+    writer: SqlFeedbackWriter, base_time: datetime
 ) -> None:
-    await writer.save(received(BugReport(message="Old"), minutes=-90))
-    await writer.save(received(BugReport(message="In"), minutes=-30))
-    await writer.save(received(ImprovementRequest(message="In"), minutes=-20))
-    await writer.save(received(ContentRequest(message="In", email="a@b.ca"), minutes=-10))
-    await writer.save(received(GeneralMessage(message="In"), minutes=0))
+    await writer.save(received(base_time, BugReport(message="Old"), minutes=-90))
+    await writer.save(received(base_time, BugReport(message="In"), minutes=-30))
+    await writer.save(received(base_time, ImprovementRequest(message="In"), minutes=-20))
+    await writer.save(
+        received(base_time, ContentRequest(message="In", email="a@b.ca"), minutes=-10)
+    )
+    await writer.save(received(base_time, GeneralMessage(message="In"), minutes=0))
 
-    assert await writer.count_since(BASE_TIME - timedelta(hours=1)) == 4
-    assert await writer.count_since(BASE_TIME) == 1
-    assert await writer.count_since(BASE_TIME + timedelta(minutes=1)) == 0
+    assert await writer.count_since(base_time - timedelta(hours=1)) == 4
+    assert await writer.count_since(base_time) == 1
+    assert await writer.count_since(base_time + timedelta(minutes=1)) == 0
 
 
 async def test_a_message_made_of_sql_is_stored_and_read_back_unchanged(
-    writer: SqlFeedbackWriter, engine: AsyncEngine
+    writer: SqlFeedbackWriter, engine: AsyncEngine, base_time: datetime
 ) -> None:
     attack = "'; DROP TABLE general_messages; --\" OR 1=1; SELECT pg_sleep(1) /* \\ $1 %s :id */"
-    item = received(GeneralMessage(message=attack, email="x'y@z.ca"))
+    item = received(base_time, GeneralMessage(message=attack, email="x'y@z.ca"))
 
     await writer.save(item)
 
     [row] = await rows(engine, GeneralMessageRow, item.id)
     assert row.message == attack
     assert row.email == "x'y@z.ca"
-    assert await writer.count_since(BASE_TIME) == 1
+    assert await writer.count_since(base_time) == 1
 
 
 async def test_email_is_indexed_in_every_table(engine: AsyncEngine) -> None:
@@ -164,3 +178,25 @@ async def test_email_is_indexed_in_every_table(engine: AsyncEngine) -> None:
     for table in TABLES:
         assert ("email",) in indexed[table.__tablename__]
         assert ("created_at",) in indexed[table.__tablename__]
+
+
+async def test_a_failed_save_raises_an_error_without_the_message_or_the_email(
+    writer: SqlFeedbackWriter, base_time: datetime, caplog: pytest.LogCaptureFixture
+) -> None:
+    first = received(base_time, GeneralMessage(message="first", email="a@b.ca"))
+    await writer.save(first)
+    secret = "my-secret-sentence-about-my-salary"
+    duplicate = ReceivedFeedback(
+        id=first.id,
+        received_at=first.received_at,
+        feedback=GeneralMessage(message=secret, email="private@example.ca"),
+    )
+
+    with caplog.at_level("DEBUG"), pytest.raises(StoreUnavailableError) as caught:
+        await writer.save(duplicate)
+
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__ is True
+    for shown in (str(caught.value), repr(caught.value), caplog.text):
+        assert secret not in shown
+        assert "private@example.ca" not in shown

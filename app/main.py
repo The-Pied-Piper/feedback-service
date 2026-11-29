@@ -14,12 +14,14 @@ from pathlib import Path
 from typing import Any
 
 from connexion import AsyncApp
+from connexion.middleware import MiddlewarePosition
 from connexion.resolver import Resolver
 
 from app.adapters.inbound import http_errors
+from app.adapters.inbound.body_limit import BodyLimitMiddleware
 from app.adapters.inbound.feedback_adapter import FeedbackRequestAdapter
 from app.adapters.inbound.status_adapter import StatusRequestAdapter
-from app.adapters.outbound.db import DatabaseProbe
+from app.adapters.outbound.db import DatabaseProbe, SqlFeedbackWriter
 from app.application.services.feedback_service import ReceiveFeedback
 from app.application.services.status_service import StatusService
 from app.generated.handlers import Adapters, build_operations
@@ -39,7 +41,10 @@ def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
     # tuple; a `list[ReadinessProbe]` annotation would import the port.
     probes = [DatabaseProbe(wiring.engine)]
     receive_feedback = ReceiveFeedback(
-        wiring.feedback, wiring.ids, wiring.clock, hourly_limit=settings.hourly_message_limit
+        SqlFeedbackWriter(wiring.session_factory),
+        wiring.ids,
+        wiring.clock,
+        hourly_limit=settings.hourly_message_limit,
     )
     return Adapters(
         feedback=FeedbackRequestAdapter(receive_feedback),
@@ -69,6 +74,11 @@ def create_app(settings: Settings | None = None) -> AsyncApp:
         validate_responses=settings.validate_responses,
     )
     http_errors.register_error_handlers(app)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        position=MiddlewarePosition.BEFORE_EXCEPTION,
+        max_bytes=settings.max_body_bytes,
+    )
     return app
 
 

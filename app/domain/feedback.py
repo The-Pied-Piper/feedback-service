@@ -7,6 +7,7 @@ stamps them (`ReceivedFeedback`).
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,6 +22,10 @@ PAGE_ADDRESS_MAX = 500
 BENEFIT_MAX = 500
 ORGANISATION_MAX = 200
 WHERE_IT_APPEARS_MAX = 500
+
+_EMAIL = re.compile(
+    r"[^@\s\x00-\x1f\x7f-\x9f]+@[^@\s.\x00-\x1f\x7f-\x9f]+(\.[^@\s.\x00-\x1f\x7f-\x9f]+)+"
+)
 
 # Line breaks and tabs are ordinary text; every other control character is refused.
 _ALLOWED_CONTROL = frozenset("\n\r\t")
@@ -71,8 +76,8 @@ def _email_problems(value: str | None, *, required: bool) -> list[Problem]:
     )
     if found or value is None:
         return found
-    local, at, domain = value.partition("@")
-    if not (local and at and "." in domain and " " not in value and "@" not in domain):
+    # One line, no whitespace or control characters; a local part, one "@", a dotted domain.
+    if not _EMAIL.fullmatch(value):
         return [Problem("email", "Please check your email address.")]
     return []
 

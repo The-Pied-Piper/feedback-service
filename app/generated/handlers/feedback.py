@@ -7,15 +7,15 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from app.adapters.inbound.feedback_adapter import FeedbackRequestAdapter
-from app.generated.models import BugReportRequest, ContentRequest, FeedbackReceipt, GeneralMessageRequest, ImprovementRequest
+from app.generated.models import BugReportInput, ContentInput, FeedbackReceipt, GeneralMessageInput, ImprovementInput
 
-_create_bug_report_body: TypeAdapter[BugReportRequest] = TypeAdapter(BugReportRequest)
+_create_bug_report_body: TypeAdapter[BugReportInput] = TypeAdapter(BugReportInput)
 _create_bug_report_response: TypeAdapter[FeedbackReceipt] = TypeAdapter(FeedbackReceipt)
-_create_improvement_request_body: TypeAdapter[ImprovementRequest] = TypeAdapter(ImprovementRequest)
+_create_improvement_request_body: TypeAdapter[ImprovementInput] = TypeAdapter(ImprovementInput)
 _create_improvement_request_response: TypeAdapter[FeedbackReceipt] = TypeAdapter(FeedbackReceipt)
-_create_content_request_body: TypeAdapter[ContentRequest] = TypeAdapter(ContentRequest)
+_create_content_request_body: TypeAdapter[ContentInput] = TypeAdapter(ContentInput)
 _create_content_request_response: TypeAdapter[FeedbackReceipt] = TypeAdapter(FeedbackReceipt)
-_create_general_message_body: TypeAdapter[GeneralMessageRequest] = TypeAdapter(GeneralMessageRequest)
+_create_general_message_body: TypeAdapter[GeneralMessageInput] = TypeAdapter(GeneralMessageInput)
 _create_general_message_response: TypeAdapter[FeedbackReceipt] = TypeAdapter(FeedbackReceipt)
 
 

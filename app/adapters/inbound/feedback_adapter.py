@@ -15,27 +15,27 @@ from app.domain.feedback import (
     ImprovementRequest,
 )
 from app.generated.models import (
-    BugReportRequest,
+    BugReportInput,
+    ContentInput,
     FeedbackReceipt,
-    GeneralMessageRequest,
+    GeneralMessageInput,
+    ImprovementInput,
 )
-from app.generated.models import ContentRequest as ContentRequestBody
-from app.generated.models import ImprovementRequest as ImprovementRequestBody
 
 
 class FeedbackRequestAdapter:
     def __init__(self, service: ReceiveFeedbackPort) -> None:
         self._service = service
 
-    async def create_bug_report(self, body: BugReportRequest) -> FeedbackReceipt:
+    async def create_bug_report(self, body: BugReportInput) -> FeedbackReceipt:
         feedback = BugReport(message=body.message, page_address=body.page_address, email=body.email)
         return await self._receive(feedback, body.website)
 
-    async def create_improvement_request(self, body: ImprovementRequestBody) -> FeedbackReceipt:
+    async def create_improvement_request(self, body: ImprovementInput) -> FeedbackReceipt:
         feedback = ImprovementRequest(message=body.message, benefit=body.benefit, email=body.email)
         return await self._receive(feedback, body.website)
 
-    async def create_content_request(self, body: ContentRequestBody) -> FeedbackReceipt:
+    async def create_content_request(self, body: ContentInput) -> FeedbackReceipt:
         feedback = ContentRequest(
             message=body.message,
             email=body.email,
@@ -44,7 +44,7 @@ class FeedbackRequestAdapter:
         )
         return await self._receive(feedback, body.website)
 
-    async def create_general_message(self, body: GeneralMessageRequest) -> FeedbackReceipt:
+    async def create_general_message(self, body: GeneralMessageInput) -> FeedbackReceipt:
         return await self._receive(
             GeneralMessage(message=body.message, email=body.email), body.website
         )

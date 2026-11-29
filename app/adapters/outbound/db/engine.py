@@ -14,7 +14,11 @@ from app.settings import Settings
 
 def create_engine(settings: Settings) -> AsyncEngine:
     return create_async_engine(
-        settings.database_url, echo=settings.database_echo, pool_pre_ping=True
+        settings.database_url,
+        echo=settings.database_echo,
+        pool_pre_ping=True,
+        # A failed statement must not carry a visitor's text into an exception message or log.
+        hide_parameters=True,
     )
 
 

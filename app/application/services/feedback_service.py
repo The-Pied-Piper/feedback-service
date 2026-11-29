@@ -32,6 +32,8 @@ class ReceiveFeedback:
             # A bot filled the hidden field: answer as if it worked and keep nothing.
             return self._ids.new_id()
         now = self._clock.now()
+        # A soft cap: the count and the save are separate steps, so a burst of simultaneous
+        # requests can overshoot it. It bounds the rate; it is not an exact limit.
         if await self._writer.count_since(now - CAP_WINDOW) >= self._hourly_limit:
             raise TooManyMessagesError(
                 "Too many messages have been sent in the last hour. Please try again later."

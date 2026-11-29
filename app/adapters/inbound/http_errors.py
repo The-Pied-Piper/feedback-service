@@ -9,6 +9,7 @@ only registers it.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
@@ -23,6 +24,7 @@ from app.domain.errors import (
     DomainError,
     InvalidFeedbackError,
     NotFoundError,
+    StoreUnavailableError,
     TooManyMessagesError,
     ValidationError,
 )
@@ -32,6 +34,7 @@ _DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     NotFoundError: 404,
     ConflictError: 409,
     TooManyMessagesError: 429,
+    StoreUnavailableError: 503,
     ValidationError: 422,
     DomainError: 400,
 }
@@ -43,6 +46,8 @@ _STATUS_NAME = {
     415: "INVALID_ARGUMENT",
     422: "INVALID_ARGUMENT",
     429: "RESOURCE_EXHAUSTED",
+    413: "INVALID_ARGUMENT",
+    500: "INTERNAL",
     501: "UNIMPLEMENTED",
     503: "UNAVAILABLE",
 }
@@ -64,6 +69,8 @@ def register_error_handlers(app: AsyncApp) -> None:
     app.add_error_handler(PydanticValidationError, _bad_request)
     app.add_error_handler(NotReadyError, _not_ready)
     app.add_error_handler(NotImplementedError, _not_implemented)
+    app.add_error_handler(UnicodeDecodeError, _undecodable)
+    app.add_error_handler(Exception, _unexpected)
 
 
 def error_response(
@@ -124,10 +131,25 @@ def _problem(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:
 
 
 def _bad_request(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:
-    """Handler-level coercion failed (e.g. a value that is not a valid email address)."""
+    """Handler-level coercion failed. Only the field names are sent back, never the library's
+    wording or what was sent."""
     assert isinstance(exc, PydanticValidationError)
-    violations = [(".".join(map(str, e["loc"])) or "value", str(e["msg"])) for e in exc.errors()]
-    return error_response(400, "; ".join(f"{f}: {m}" for f, m in violations), violations)
+    violations = [
+        (".".join(str(part) for part in e["loc"]) or "value", "This is not valid.")
+        for e in exc.errors()
+    ]
+    return error_response(400, "The request does not match what this endpoint accepts.", violations)
+
+
+def _undecodable(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:
+    """A body that is not UTF-8. The exception's text holds the whole body, so it is not logged."""
+    return error_response(400, "Send the message as UTF-8 text.")
+
+
+def _unexpected(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:
+    """Anything else. Only the exception's class is logged: its text may hold what was sent."""
+    logging.getLogger(__name__).error("Unhandled %s", type(exc).__name__)
+    return error_response(500, "Something went wrong. Please try again later.")
 
 
 def _not_ready(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:

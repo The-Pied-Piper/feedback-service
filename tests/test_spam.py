@@ -16,6 +16,11 @@ from app.domain.spam import spam_reason
         "Line one\nLine two\r\nLine three",
         "Wow... that is a lot of tax!!!",
         "The rate is 5.05% then 9.15% then 11.16%.",
+        "Je travaille chez Casino, le supermarché.",
+        "Thank you. Thank you.",
+        "Merci\n------------\nbonjour",
+        "Il y a 100000000000 euros de différence",
+        "Awww.. thanks, see www.example.com and http://a.example",
     ],
 )
 def test_ordinary_text_passes(text: str) -> None:
@@ -78,3 +83,8 @@ def test_obvious_spam_phrases_are_refused(text: str) -> None:
 
 def test_a_spam_phrase_inside_a_longer_word_passes() -> None:
     assert spam_reason("The seoul office has a casinoesque lobby") is None
+
+
+def test_a_long_whitespace_padded_text_is_judged_quickly() -> None:
+    padded = "a" + "\u2003" * 3998 + "b"
+    assert spam_reason(padded) is None

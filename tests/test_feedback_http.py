@@ -15,6 +15,7 @@ from app.adapters.inbound.status_adapter import StatusRequestAdapter
 from app.adapters.outbound.id_generator import UuidGenerator
 from app.application.services.feedback_service import ReceiveFeedback
 from app.application.services.status_service import StatusService
+from app.domain.errors import StoreUnavailableError
 from app.domain.feedback import ReceivedFeedback
 from app.generated.handlers import Adapters
 from app.settings import Settings
@@ -27,8 +28,11 @@ LIMIT = 3
 class MemoryWriter:
     def __init__(self) -> None:
         self.saved: list[ReceivedFeedback] = []
+        self.fail_with: Exception | None = None
 
     async def save(self, received: ReceivedFeedback) -> None:
+        if self.fail_with is not None:
+            raise self.fail_with
         self.saved.append(received)
 
     async def count_since(self, since: datetime) -> int:
@@ -239,3 +243,104 @@ def test_a_refusal_never_repeats_what_was_sent(client: TestClient) -> None:
         ]
         == "extra is not a field of this form."
     )
+
+
+SECRET = "my-secret-sentence-about-my-salary"
+
+
+def test_a_trap_of_any_length_still_looks_like_success_and_a_null_trap_is_empty(
+    client: TestClient, writer: MemoryWriter
+) -> None:
+    long_trap = post(client, "/general-messages", {"message": "Hi", "website": "x" * 5000})
+    assert long_trap.status_code == 201
+    assert writer.saved == []
+
+    empty = post(client, "/general-messages", {"message": "Hi", "website": None})
+    assert empty.status_code == 201
+    assert len(writer.saved) == 1
+
+
+def test_a_body_that_is_not_utf8_is_a_400_and_is_not_logged(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    body = b'{"message": "\xff\xfe ' + SECRET.encode() + b'"}'
+    with caplog.at_level("DEBUG"):
+        response = client.post(
+            f"{BASE}/general-messages", content=body, headers={"Content-Type": "application/json"}
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["status"] == "INVALID_ARGUMENT"
+    assert SECRET not in json.dumps([r.getMessage() for r in caplog.records])
+    assert SECRET not in caplog.text
+
+
+def test_a_body_over_the_size_cap_is_a_413(client: TestClient, writer: MemoryWriter) -> None:
+    body = json.dumps({"message": "Hello there", "pad": " " * 40000})
+
+    response = client.post(
+        f"{BASE}/general-messages", content=body, headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == 413
+    assert writer.saved == []
+
+
+def test_a_streamed_body_without_a_length_is_refused_unread(
+    client: TestClient, writer: MemoryWriter
+) -> None:
+    # Connexion treats a body with no Content-Length as missing; it never reads the stream.
+    def chunks() -> Iterator[bytes]:
+        yield b'{"message": "Hello there", "pad": "'
+        for _ in range(10):
+            yield b"x" * 10000
+        yield b'"}'
+
+    response = client.post(
+        f"{BASE}/general-messages", content=chunks(), headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 400
+    assert writer.saved == []
+
+
+def test_an_unexpected_failure_is_a_500_in_the_error_shape_and_logs_only_its_class(
+    client: TestClient, writer: MemoryWriter, caplog: pytest.LogCaptureFixture
+) -> None:
+    writer.fail_with = RuntimeError(f"boom {SECRET} private@example.ca")
+    with caplog.at_level("DEBUG"):
+        response = post(
+            client, "/general-messages", {"message": SECRET, "email": "private@example.ca"}
+        )
+
+    assert response.status_code == 500
+    assert response.json()["error"]["status"] == "INTERNAL"
+    assert SECRET not in response.text
+    assert SECRET not in caplog.text
+    assert "private@example.ca" not in caplog.text
+    assert "RuntimeError" in caplog.text
+
+
+def test_a_store_that_cannot_save_is_a_503_naming_nothing_sent(
+    client: TestClient, writer: MemoryWriter, caplog: pytest.LogCaptureFixture
+) -> None:
+    writer.fail_with = StoreUnavailableError("The message could not be saved.")
+    with caplog.at_level("DEBUG"):
+        response = post(client, "/general-messages", {"message": SECRET})
+
+    assert response.status_code == 503
+    assert response.json()["error"]["status"] == "UNAVAILABLE"
+    assert SECRET not in caplog.text
+
+
+def test_library_wording_is_never_sent_back(client: TestClient) -> None:
+    response = client.post(
+        f"{BASE}/general-messages",
+        json={"message": "Hi there"},
+        headers={"Content-Type": "APPLICATION/JSON"},
+    )
+
+    assert response.status_code in (201, 400, 415)
+    assert "GeneralMessage" not in response.text
+    assert "pydantic" not in response.text.lower()

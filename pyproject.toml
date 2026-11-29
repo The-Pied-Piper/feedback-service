@@ -3,7 +3,9 @@
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["migrations/versions", "tools/service_gen/templates"]
+# The generated handlers are service-gen output and never edited; its templates do not wrap long
+# import lines, which a spec with several long schema names produces.
+extend-exclude = ["migrations/versions", "tools/service_gen/templates", "app/generated/handlers"]
 
 [tool.ruff.lint]
 # INP001: a folder under app/ without __init__.py is invisible to the layer rules below

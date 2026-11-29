@@ -43,7 +43,8 @@ a filled hidden `website` field gets a fake id and nothing is kept; more than
 `problems()` decide `422` (limits, email required for content requests, control characters,
 spam-text rules in `app/domain/spam.py`); otherwise the message is stamped with an id and the
 time and saved to the kind's own table. Errors use the AIP-193 shape. What a visitor typed is
-never echoed back or logged. Removal, the 12-month purge and reading messages are separate.
+never echoed back or logged (a failed save is re-raised without the driver's text, bodies over
+`APP_MAX_BODY_BYTES` get `413`, and any unexpected error logs only its class). Removal, the 12-month purge and reading messages are separate.
 
 ## Layout
 

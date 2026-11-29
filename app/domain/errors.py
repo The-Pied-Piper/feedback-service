@@ -38,3 +38,7 @@ class InvalidFeedbackError(ValidationError):
 
 class TooManyMessagesError(DomainError):
     """The service already took as many messages as it allows in the last hour."""
+
+
+class StoreUnavailableError(DomainError):
+    """The message could not be kept or counted. Carries no driver text: it may hold the message."""

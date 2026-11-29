@@ -41,7 +41,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BugReportRequest"
+              $ref: "#/components/schemas/BugReportInput"
       responses:
         "201":
           description: Received. Only an id comes back, never what was sent.
@@ -66,7 +66,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ImprovementRequest"
+              $ref: "#/components/schemas/ImprovementInput"
       responses:
         "201":
           description: Received. Only an id comes back, never what was sent.
@@ -91,7 +91,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ContentRequest"
+              $ref: "#/components/schemas/ContentInput"
       responses:
         "201":
           description: Received. Only an id comes back, never what was sent.
@@ -116,7 +116,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/GeneralMessageRequest"
+              $ref: "#/components/schemas/GeneralMessageInput"
       responses:
         "201":
           description: Received. Only an id comes back, never what was sent.
@@ -151,7 +151,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
   schemas:
-    BugReportRequest:
+    BugReportInput:
       type: object
       description: What the visitor sent for a bug report.
       additionalProperties: false
@@ -168,9 +168,9 @@ components:
           maxLength: 254
         website:
           type: string
-          maxLength: 200
-          description: Hidden field real visitors never fill in. When it has text the message is dropped without a trace and the reply looks like success.
-    ImprovementRequest:
+          nullable: true
+          description: Leave empty.
+    ImprovementInput:
       type: object
       description: What the visitor sent for a suggestion.
       additionalProperties: false
@@ -187,9 +187,9 @@ components:
           maxLength: 254
         website:
           type: string
-          maxLength: 200
-          description: Hidden field real visitors never fill in. When it has text the message is dropped without a trace and the reply looks like success.
-    ContentRequest:
+          nullable: true
+          description: Leave empty.
+    ContentInput:
       type: object
       description: What the visitor sent to ask about our content.
       additionalProperties: false
@@ -209,9 +209,9 @@ components:
           maxLength: 500
         website:
           type: string
-          maxLength: 200
-          description: Hidden field real visitors never fill in. When it has text the message is dropped without a trace and the reply looks like success.
-    GeneralMessageRequest:
+          nullable: true
+          description: Leave empty.
+    GeneralMessageInput:
       type: object
       description: What the visitor sent for anything else.
       additionalProperties: false
@@ -225,8 +225,8 @@ components:
           maxLength: 254
         website:
           type: string
-          maxLength: 200
-          description: Hidden field real visitors never fill in. When it has text the message is dropped without a trace and the reply looks like success.
+          nullable: true
+          description: Leave empty.
     FeedbackReceipt:
       type: object
       required: [id]

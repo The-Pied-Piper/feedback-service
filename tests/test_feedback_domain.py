@@ -76,7 +76,22 @@ def test_an_email_is_trimmed_and_lowercased() -> None:
     assert GeneralMessage(message="Hi", email="  Ann.Lee@Example.CA ").email == "ann.lee@example.ca"
 
 
-@pytest.mark.parametrize("email", ["nope", "a@", "@b.ca", "a@b", "a b@c.ca", "a@@b.ca", "a@b@c.ca"])
+@pytest.mark.parametrize(
+    "email",
+    [
+        "nope",
+        "a@",
+        "@b.ca",
+        "a@b",
+        "a b@c.ca",
+        "a@@b.ca",
+        "a@b@c.ca",
+        "a@.",
+        "a@b.",
+        "a\tb@c.ca",
+        "a\r\nBcc:x@evil.io",
+    ],
+)
 def test_an_email_that_is_not_an_address_is_refused(email: str) -> None:
     assert fields(GeneralMessage(message="Hi", email=email)) == ["email"]
 

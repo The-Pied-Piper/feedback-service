@@ -10,10 +10,12 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import Boolean, DateTime, Text, false, func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.adapters.outbound.db.models import Base
+from app.domain.errors import StoreUnavailableError
 from app.domain.feedback import (
     BugReport,
     ContentRequest,
@@ -82,19 +84,28 @@ def _row(received: ReceivedFeedback) -> Base:
 
 
 class SqlFeedbackWriter:
+    """A failure is re-raised as `StoreUnavailableError` without the driver's text, which can hold
+    the message and email being saved (`from None` drops the chained exception as well)."""
+
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
 
     async def save(self, received: ReceivedFeedback) -> None:
-        async with self._session_factory() as session, session.begin():
-            session.add(_row(received))
+        try:
+            async with self._session_factory() as session, session.begin():
+                session.add(_row(received))
+        except SQLAlchemyError:
+            raise StoreUnavailableError("The message could not be saved.") from None
 
     async def count_since(self, since: datetime) -> int:
-        async with self._session_factory() as session:
-            counts = [
-                await session.scalar(
-                    select(func.count()).select_from(table).where(table.created_at >= since)
-                )
-                for table in _TABLES
-            ]
+        try:
+            async with self._session_factory() as session:
+                counts = [
+                    await session.scalar(
+                        select(func.count()).select_from(table).where(table.created_at >= since)
+                    )
+                    for table in _TABLES
+                ]
+        except SQLAlchemyError:
+            raise StoreUnavailableError("The messages could not be counted.") from None
         return sum(count or 0 for count in counts)

@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class BugReportRequest(BaseModel):
+class BugReportInput(BaseModel):
     """
     What the visitor sent for a bug report.
     """
@@ -21,16 +21,10 @@ class BugReportRequest(BaseModel):
     message: Annotated[str, Field(max_length=4000)]
     page_address: Annotated[str | None, Field(max_length=500)] = None
     email: Annotated[str | None, Field(max_length=254)] = None
-    website: Annotated[
-        str | None,
-        Field(
-            description="Hidden field real visitors never fill in. When it has text the message is dropped without a trace and the reply looks like success.",
-            max_length=200,
-        ),
-    ] = None
+    website: Annotated[str | None, Field(description="Leave empty.")] = None
 
 
-class ImprovementRequest(BaseModel):
+class ImprovementInput(BaseModel):
     """
     What the visitor sent for a suggestion.
     """
@@ -42,16 +36,10 @@ class ImprovementRequest(BaseModel):
     message: Annotated[str, Field(max_length=4000)]
     benefit: Annotated[str | None, Field(max_length=500)] = None
     email: Annotated[str | None, Field(max_length=254)] = None
-    website: Annotated[
-        str | None,
-        Field(
-            description="Hidden field real visitors never fill in. When it has text the message is dropped without a trace and the reply looks like success.",
-            max_length=200,
-        ),
-    ] = None
+    website: Annotated[str | None, Field(description="Leave empty.")] = None
 
 
-class ContentRequest(BaseModel):
+class ContentInput(BaseModel):
     """
     What the visitor sent to ask about our content.
     """
@@ -64,16 +52,10 @@ class ContentRequest(BaseModel):
     email: Annotated[str, Field(max_length=254)]
     organisation: Annotated[str | None, Field(max_length=200)] = None
     where_it_appears: Annotated[str | None, Field(max_length=500)] = None
-    website: Annotated[
-        str | None,
-        Field(
-            description="Hidden field real visitors never fill in. When it has text the message is dropped without a trace and the reply looks like success.",
-            max_length=200,
-        ),
-    ] = None
+    website: Annotated[str | None, Field(description="Leave empty.")] = None
 
 
-class GeneralMessageRequest(BaseModel):
+class GeneralMessageInput(BaseModel):
     """
     What the visitor sent for anything else.
     """
@@ -84,13 +66,7 @@ class GeneralMessageRequest(BaseModel):
     )
     message: Annotated[str, Field(max_length=4000)]
     email: Annotated[str | None, Field(max_length=254)] = None
-    website: Annotated[
-        str | None,
-        Field(
-            description="Hidden field real visitors never fill in. When it has text the message is dropped without a trace and the reply looks like success.",
-            max_length=200,
-        ),
-    ] = None
+    website: Annotated[str | None, Field(description="Leave empty.")] = None
 
 
 class FeedbackReceipt(BaseModel):

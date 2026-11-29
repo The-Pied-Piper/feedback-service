@@ -13,19 +13,36 @@ MAX_LINKS = 2
 MAX_CHARACTER_RUN = 10
 MAX_WORD_RUN = 8
 
-_LINK = re.compile(r"https?://|www\.", re.IGNORECASE)
-_CHARACTER_RUN = re.compile(rf"(\S)\1{{{MAX_CHARACTER_RUN - 1},}}")
+_LINK = re.compile(r"https?://|\bwww\.", re.IGNORECASE)
+# A letter (or ! ? $) repeated; digits and rules like "-----" are ordinary text.
+_CHARACTER_RUN = re.compile(rf"([^\W\d_]|[!?$])\1{{{MAX_CHARACTER_RUN - 1},}}")
 _WORD_RUN = re.compile(rf"\b(\w+)(?:\s+\1\b){{{MAX_WORD_RUN - 1},}}", re.IGNORECASE)
-# The whole text is one block written out twice (a doubled paste).
-_TWICE = re.compile(r"\A(.{10,}?)\s*\1\Z", re.DOTALL)
+MIN_DOUBLED_BLOCK = 20
 _PHRASES = re.compile(
     r"\b("
-    r"casino|online\s+betting|crypto\s+signals?|bitcoin\s+doubler|forex\s+signals?"
+    r"online\s+casinos?|casino\s+bonus(?:es)?|online\s+betting|crypto\s+signals?"
+    r"|bitcoin\s+doubler|forex\s+signals?"
     r"|buy\s+(?:followers|likes|backlinks)|seo\s+(?:services|packages|ranking)"
-    r"|guaranteed\s+(?:ranking|traffic)|viagra|cialis|payday\s+loans?|work\s+from\s+home\s+and\s+earn"
+    r"|guaranteed\s+(?:ranking|traffic)|viagra|cialis|payday\s+loans?"
+    r"|work\s+from\s+home\s+and\s+earn"
     r")\b",
     re.IGNORECASE,
 )
+
+
+def _written_twice(text: str) -> bool:
+    """The whole text is one block, of at least MIN_DOUBLED_BLOCK characters, written out twice.
+
+    Compared on whitespace-collapsed text, in one pass over the two halves.
+    """
+    words = " ".join(text.split())
+    length = len(words)
+    half = length // 2
+    if half < MIN_DOUBLED_BLOCK:
+        return False
+    if length % 2:
+        return words[half] == " " and words[:half] == words[half + 1 :]
+    return words[:half] == words[half:]
 
 
 def spam_reason(text: str) -> str | None:
@@ -36,7 +53,7 @@ def spam_reason(text: str) -> str | None:
         return "Please write your message in words."
     if _CHARACTER_RUN.search(text) or _WORD_RUN.search(text):
         return "Please remove the repeated characters or words and try again."
-    if _TWICE.match(text):
+    if _written_twice(text):
         return "This looks like the same message twice. Please send it once."
     if _PHRASES.search(text):
         return "This looks like an advertisement, which we cannot accept here."
