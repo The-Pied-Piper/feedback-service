@@ -12,16 +12,18 @@ from app.adapters.outbound.db import Base, create_engine
 from app.settings import Settings
 
 config = context.config
-if config.config_file_name is not None:
+# The service runs the migrations itself (`AlembicMigrator`) by handing in the connection it
+# already has: then its own logging is left alone and Settings are not read a second time.
+handed_in_connection: Connection | None = config.attributes.get("connection")
+if config.config_file_name is not None and handed_in_connection is None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
-settings = Settings()
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=settings.database_url,
+        url=Settings().database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -37,13 +39,15 @@ def _run_migrations(connection: Connection) -> None:
 
 
 async def run_migrations_online() -> None:
-    engine = create_engine(settings)
+    engine = create_engine(Settings())
     async with engine.connect() as connection:
         await connection.run_sync(_run_migrations)
     await engine.dispose()
 
 
-if context.is_offline_mode():
+if handed_in_connection is not None:
+    _run_migrations(handed_in_connection)
+elif context.is_offline_mode():
     run_migrations_offline()
 else:
     asyncio.run(run_migrations_online())

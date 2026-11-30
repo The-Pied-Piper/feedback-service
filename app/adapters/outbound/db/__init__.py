@@ -10,9 +10,11 @@ from app.adapters.outbound.db.feedback import (
 )
 from app.adapters.outbound.db.health import DatabaseProbe
 from app.adapters.outbound.db.job_runs import JobRunRow, SqlJobRunStore
+from app.adapters.outbound.db.migrator import AlembicMigrator
 from app.adapters.outbound.db.models import Base
 
 __all__ = [
+    "AlembicMigrator",
     "Base",
     "BugReportRow",
     "ContentRequestRow",

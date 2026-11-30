@@ -2,11 +2,11 @@
 
 The second way to start the service, next to the HTTP server in `main.py`. It builds no web
 application and loads no web framework. The command line (`python -m app run-due-jobs`, and the
-review commands `list-feedback` and `mark-reviewed`) ends here. Something outside fires the
-runner, at midnight UTC for example. The jobs themselves are built in `scheduled_jobs.py`.
-`build_runner` is public so a service that triggers the runner another way (a Lambda handler, say)
-can add its own inbound adapter and an entry function here that builds the runner and calls that
-adapter.
+review commands `list-feedback` and `mark-reviewed`) ends here, and so does the AWS Lambda
+function of the `jobs` image (`lambda_handler`). Something outside fires the runner, at midnight
+UTC for example. The jobs themselves are built in `scheduled_jobs.py`. `build_runner` is public so
+a service that triggers the runner another way adds its own inbound adapter and an entry function
+here that builds the runner and calls that adapter, as `lambda_handler` does.
 """
 
 from __future__ import annotations
@@ -18,7 +18,8 @@ from collections.abc import Awaitable, Callable
 
 from app.adapters.inbound.feedback_cli import list_feedback_command, mark_reviewed_command
 from app.adapters.inbound.jobs_cli import run_due_jobs_command
-from app.adapters.outbound.db import SqlJobRunStore
+from app.adapters.inbound.lambda_jobs import handle_invoke
+from app.adapters.outbound.db import AlembicMigrator, SqlJobRunStore
 from app.application.scheduling.due_job_runner import DueJobRunner
 from app.application.services.review_service import ListUnreviewed, MarkReviewed
 from app.scheduled_jobs import build_scheduled_jobs
@@ -31,7 +32,7 @@ def build_runner(settings: Settings, wiring: Wiring) -> DueJobRunner:
     return DueJobRunner(jobs, SqlJobRunStore(wiring.session_factory), wiring.clock)
 
 
-async def _with_wiring(settings: Settings, command: Callable[[Wiring], Awaitable[int]]) -> int:
+async def _with_wiring[T](settings: Settings, command: Callable[[Wiring], Awaitable[T]]) -> T:
     wiring = build_wiring(settings)
     try:
         return await command(wiring)
@@ -68,5 +69,28 @@ def mark_reviewed(id_text: str, settings: Settings | None = None) -> int:
 
     async def command(wiring: Wiring) -> int:
         return await mark_reviewed_command(MarkReviewed(wiring.feedback), id_text, sys.stdout)
+
+    return asyncio.run(_with_wiring(settings, command))
+
+
+def lambda_handler(
+    event: object, context: object = None, settings: Settings | None = None
+) -> dict[str, object]:
+    """The AWS Lambda entry of the `jobs` image (`app.worker.lambda_handler`).
+
+    The event names `run-due-jobs`, `list-feedback`, `migrate` or `mark-reviewed` (with an `id`);
+    anything else is refused and a command that fails raises, so AWS records the invoke as failed.
+    """
+    settings = settings or Settings()
+    logging.getLogger().setLevel(settings.log_level)
+
+    async def command(wiring: Wiring) -> dict[str, object]:
+        return await handle_invoke(
+            event,
+            runner=build_runner(settings, wiring),
+            reviews=ListUnreviewed(wiring.feedback),
+            marks=MarkReviewed(wiring.feedback),
+            migrator=AlembicMigrator(wiring.engine),
+        )
 
     return asyncio.run(_with_wiring(settings, command))

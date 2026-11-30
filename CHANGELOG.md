@@ -5,6 +5,13 @@ is listed under "Manual steps".
 
 ## Unreleased
 
+- Lambda handler for the `jobs` image (`app.worker.lambda_handler`, adapter
+  `adapters/inbound/lambda_jobs.py`): the event names `run-due-jobs`, `list-feedback`,
+  `mark-reviewed` (with an `id`) or `migrate` (new `Migrator` port, `AlembicMigrator` outbound
+  adapter); the listing is cut at 400,000 characters; an unknown command is
+  refused and a failed command fails the invoke. The `jobs` target now runs the Lambda runtime
+  interface client (`requirements-lambda.txt`); `prod` is unchanged. To run a command in a
+  container, override the command (`python -m app run-due-jobs`).
 - Feedback retention and reading: the nightly `purge-old-feedback` job (365 days, all four
   tables), `POST /data-removal-requests` (`RemoveFeedbackByEmail`: deletes by email, keeps no
   record of the request, always answers `200 done`), and the `list-feedback` and `mark-reviewed`
