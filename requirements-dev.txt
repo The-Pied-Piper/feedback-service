@@ -24,6 +24,14 @@ attrs==26.1.0
     #   referencing
 black==26.10.1
     # via datamodel-code-generator
+boto3==1.44.15
+    # via -r requirements.in
+botocore==1.44.15
+    # via
+    #   boto3
+    #   s3transfer
+botocore-stubs==1.43.126
+    # via types-boto3
 certifi==2026.10.23
     # via
     #   httpcore
@@ -81,6 +89,10 @@ jinja2==3.1.6
     #   connexion
     #   datamodel-code-generator
     #   swagger-ui-bundle
+jmespath==1.1.0
+    # via
+    #   boto3
+    #   botocore
 jsonschema==4.26.0
     # via
     #   connexion
@@ -159,6 +171,8 @@ pytest==9.2.0
     #   pytest-asyncio
 pytest-asyncio==1.4.1.post1
     # via -r requirements-dev.in
+python-dateutil==2.9.0.post0
+    # via botocore
 python-dotenv==1.2.4
     # via
     #   pydantic-settings
@@ -192,8 +206,12 @@ rpds-py==2026.9.1
     #   referencing
 ruff==0.17.6
     # via -r requirements-dev.in
+s3transfer==0.19.3
+    # via boto3
 six==1.17.0
-    # via rfc3339-validator
+    # via
+    #   python-dateutil
+    #   rfc3339-validator
 sqlalchemy[asyncio]==2.1.9
     # via
     #   -r requirements.in
@@ -204,8 +222,14 @@ swagger-ui-bundle==1.1.0
     # via connexion
 typeguard==4.6.0
     # via inflect
+types-boto3[secretsmanager]==1.44.15
+    # via -r requirements-dev.in
+types-boto3-secretsmanager==1.44.2
+    # via types-boto3
 types-pyyaml==6.0.12.20261122
     # via -r requirements-dev.in
+types-s3transfer==0.19.3
+    # via types-boto3
 typing-extensions==4.16.0
     # via
     #   alembic
@@ -223,7 +247,9 @@ typing-inspection==0.4.5
     #   pydantic
     #   pydantic-settings
 urllib3==2.8.0
-    # via requests
+    # via
+    #   botocore
+    #   requests
 uvicorn[standard]==0.54.0
     # via connexion
 uvloop==0.23.0

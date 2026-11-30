@@ -33,6 +33,17 @@ Settings are read from the environment with the `APP_` prefix (see
 `app/settings.py`); `compose.yaml` sets `APP_DATABASE_URL` for the dev database.
 Copy `.env.example` to `.env` to change host ports or the log level.
 
+On AWS the database password is not in the environment. Set `APP_DATABASE_SECRET_ARN` (the
+address of the Secrets Manager secret RDS keeps for the master user, a JSON object with
+`username` and `password`) together with `APP_DATABASE_HOST`, `APP_DATABASE_PORT` (default 5432)
+and `APP_DATABASE_NAME`; the web server and the jobs function both read the login from the secret
+when they start, over an encrypted connection (the server's certificate is not verified yet), and `APP_DATABASE_URL` is then unused. The function's role needs
+`secretsmanager:GetSecretValue` on that one secret. If the secret cannot be read, the start
+fails, with an error that never carries the secret. Without `APP_DATABASE_SECRET_ARN` (local
+development, tests) the service connects with `APP_DATABASE_URL`. The `alembic` command line, run
+by hand, always reads `APP_DATABASE_URL`. The AWS library (`boto3`) is imported only in
+`app/adapters/outbound/aws/`, and an import-linter contract keeps it there.
+
 ## Receiving feedback
 
 The website's Contact us form posts to four endpoints under `/feedback/v1`, one per kind:
@@ -83,6 +94,7 @@ app/
     inbound/feedback_cli.py    the list-feedback and mark-reviewed commands
     outbound/db/               async SQLAlchemy engine, `Base`, ORM models, repositories, DatabaseProbe,
                                job_runs.py (the job store); outbound/clock.py SystemClock
+    outbound/aws/              the database login from Secrets Manager (the only place boto3 is imported)
   application/
     ports/<tag>_port.py        Protocol the inbound adapter calls
     ports/health.py            ReadinessProbe protocol + NotReadyError (-> 503)

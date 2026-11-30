@@ -87,6 +87,8 @@ forbidden_modules = [
     "jsonschema",
     "starlette",
     "asyncio",
+    "boto3",
+    "botocore",
     "app.generated",
     "app.settings",
 ]
@@ -107,6 +109,19 @@ forbidden_modules = [
 # httpx is allowed here: an outbound adapter is where a client for another service lives.
 # Direct imports only: an outbound adapter may import app.settings, which uses pydantic_settings.
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "aws-library-in-its-adapter-only"
+name = "The AWS library is imported only by the AWS outbound adapters"
+type = "forbidden"
+source_modules = ["app"]
+forbidden_modules = ["boto3", "botocore"]
+# The exception, listed by package: everything else under app (domain, application, inbound
+# adapters, the other outbound adapters, the composition roots) is checked.
+ignore_imports = [
+    "app.adapters.outbound.aws.* -> boto3",
+    "app.adapters.outbound.aws.* -> botocore",
+]
 
 [[tool.importlinter.contracts]]
 id = "adapters-sides"
