@@ -79,6 +79,7 @@ app/
     inbound/<tag>_adapter.py   DTO -> domain object -> port; domain result -> DTO
     inbound/cron.py            cron text -> Schedule (called by scheduled_jobs.py)
     inbound/jobs_cli.py        the run-due-jobs command
+    inbound/lambda_jobs.py     the Lambda invoke event: run-due-jobs, list-feedback, migrate
     inbound/feedback_cli.py    the list-feedback and mark-reviewed commands
     outbound/db/               async SQLAlchemy engine, `Base`, ORM models, repositories, DatabaseProbe,
                                job_runs.py (the job store); outbound/clock.py SystemClock
@@ -130,6 +131,14 @@ Add a job in `app/scheduled_jobs.py`: a task (a use case of yours with
 outside the service fires `python -m app run-due-jobs` (the `jobs` image target) on a
 clock, for example at midnight UTC. Runs are recorded in the `job_runs` table. This service's one job is `purge-old-feedback`. Details: the
 template's README, "Scheduled jobs".
+
+On AWS the `jobs` image is a Lambda function (`app.worker.lambda_handler`, with the Lambda runtime
+interface client from `requirements-lambda.txt`). It is invoked by AWS only, with an event naming
+one command: `{"command": "run-due-jobs"}` (the nightly trigger), `{"command": "list-feedback"}`
+(read-only; the same output as the command line) or `{"command": "migrate"}` (`alembic upgrade
+head`, run by hand after a Terraform apply; the schema never changes by itself). Any other command
+is refused, nothing else in the event is read, and a command that fails fails the invoke. The
+adapter is `app/adapters/inbound/lambda_jobs.py`.
 
 ## Health checks
 
