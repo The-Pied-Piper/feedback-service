@@ -2,8 +2,10 @@
 
 There are two composition roots, one for each way the service is started, and both take their
 database engine, clock and repositories from here, so a job and an endpoint use the same
-repository code. Like `main.py`, this module imports concretes only; put a repository or service
-that both a request and a job need on `Wiring`.
+repository code, and both read the database login the same way (from Secrets Manager on AWS,
+through an outbound adapter; from `APP_DATABASE_URL` otherwise). Like `main.py`, this module
+imports concretes only; put a repository or service that both a request and a job need on
+`Wiring`.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.adapters.outbound.aws import SecretsClient, resolve_database_url
 from app.adapters.outbound.clock import SystemClock
 from app.adapters.outbound.db import SqlFeedbackStore, create_engine, create_session_factory
 from app.adapters.outbound.id_generator import UuidGenerator
@@ -30,8 +33,9 @@ class Wiring:
         await self.engine.dispose()
 
 
-def build_wiring(settings: Settings) -> Wiring:
-    engine = create_engine(settings)
+def build_wiring(settings: Settings, secrets: SecretsClient | None = None) -> Wiring:
+    """Raises `DatabaseSecretError` when the database secret cannot be read: the start fails."""
+    engine = create_engine(settings, resolve_database_url(settings, secrets))
     session_factory = create_session_factory(engine)
     return Wiring(
         engine=engine,
