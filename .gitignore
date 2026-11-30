@@ -160,3 +160,5 @@ cython_debug/
 .idea/
 .vscode
 .devcontainer
+
+service_scripts/spec-lint/node_modules/
