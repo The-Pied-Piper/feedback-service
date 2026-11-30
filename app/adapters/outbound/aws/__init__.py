@@ -2,8 +2,8 @@
 
 from app.adapters.outbound.aws.database_secret import (
     DatabaseSecretError,
+    DatabaseUrlResolver,
     SecretsClient,
-    resolve_database_url,
 )
 
-__all__ = ["DatabaseSecretError", "SecretsClient", "resolve_database_url"]
+__all__ = ["DatabaseSecretError", "DatabaseUrlResolver", "SecretsClient"]

@@ -37,7 +37,7 @@ On AWS the database password is not in the environment. Set `APP_DATABASE_SECRET
 address of the Secrets Manager secret RDS keeps for the master user, a JSON object with
 `username` and `password`) together with `APP_DATABASE_HOST`, `APP_DATABASE_PORT` (default 5432)
 and `APP_DATABASE_NAME`; the web server and the jobs function both read the login from the secret
-when they start, over TLS, and `APP_DATABASE_URL` is then unused. The function's role needs
+when they start, over an encrypted connection (the server's certificate is not verified yet), and `APP_DATABASE_URL` is then unused. The function's role needs
 `secretsmanager:GetSecretValue` on that one secret. If the secret cannot be read, the start
 fails, with an error that never carries the secret. Without `APP_DATABASE_SECRET_ARN` (local
 development, tests) the service connects with `APP_DATABASE_URL`. The `alembic` command line, run
@@ -94,6 +94,7 @@ app/
     inbound/feedback_cli.py    the list-feedback and mark-reviewed commands
     outbound/db/               async SQLAlchemy engine, `Base`, ORM models, repositories, DatabaseProbe,
                                job_runs.py (the job store); outbound/clock.py SystemClock
+    outbound/aws/              the database login from Secrets Manager (the only place boto3 is imported)
   application/
     ports/<tag>_port.py        Protocol the inbound adapter calls
     ports/health.py            ReadinessProbe protocol + NotReadyError (-> 503)

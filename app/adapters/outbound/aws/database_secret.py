@@ -12,6 +12,7 @@ password or the connection string.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping
 from typing import Protocol
 
@@ -27,7 +28,12 @@ from app.settings import Settings
 _QUERY = {"ssl": "require"}
 # A start that cannot reach Secrets Manager should fail in seconds, not hang until the function's
 # timeout.
-_CLIENT_CONFIG = Config(connect_timeout=5, read_timeout=10, retries={"max_attempts": 3})
+_CLIENT_CONFIG = Config(
+    connect_timeout=5, read_timeout=10, retries={"mode": "standard", "total_max_attempts": 3}
+)
+# At DEBUG these libraries log whole responses, and the response to GetSecretValue holds the
+# password. The application's own log level (APP_LOG_LEVEL=DEBUG is common) must not reach them.
+_QUIET_LOGGERS = ("boto3", "botocore", "urllib3")
 
 
 class DatabaseSecretError(Exception):
@@ -40,12 +46,22 @@ class SecretsClient(Protocol):
     def get_secret_value(self, *, SecretId: str) -> Mapping[str, object]: ...
 
 
-def _secrets_manager() -> SecretsClient:
-    return boto3.client("secretsmanager", config=_CLIENT_CONFIG)
-
-
-def _read_login(client: SecretsClient, secret_id: str) -> tuple[str, str]:
+def _parse(text: str) -> object:
     try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    # Raised outside the except block so no parse error, which holds the text, is chained.
+    raise DatabaseSecretError("The database secret is not JSON")
+
+
+def _read_login(client: SecretsClient | None, secret_id: str) -> tuple[str, str]:
+    try:
+        # Built here, inside the try: a missing region is an AWS configuration error too.
+        if client is None:
+            for name in _QUIET_LOGGERS:
+                logging.getLogger(name).setLevel(logging.INFO)
+            client = boto3.client("secretsmanager", config=_CLIENT_CONFIG)
         response = client.get_secret_value(SecretId=secret_id)
     except ClientError as error:
         code = error.response.get("Error", {}).get("Code", "unknown")
@@ -60,10 +76,7 @@ def _read_login(client: SecretsClient, secret_id: str) -> tuple[str, str]:
     text = response.get("SecretString")
     if not isinstance(text, str):
         raise DatabaseSecretError("The database secret has no text value")
-    try:
-        content = json.loads(text)
-    except ValueError:
-        raise DatabaseSecretError("The database secret is not JSON") from None
+    content = _parse(text)
     if not isinstance(content, dict):
         raise DatabaseSecretError("The database secret is not a JSON object")
     username, password = content.get("username"), content.get("password")
@@ -74,27 +87,37 @@ def _read_login(client: SecretsClient, secret_id: str) -> tuple[str, str]:
     return username, password
 
 
-def resolve_database_url(settings: Settings, client: SecretsClient | None = None) -> str | URL:
-    """The URL the engine connects to.
+class DatabaseUrlResolver:
+    """Where the engine connects to: the secret's login on AWS, `APP_DATABASE_URL` otherwise.
 
-    Without `APP_DATABASE_SECRET_ARN` (local development, tests) this is `APP_DATABASE_URL`, as
-    before. With it, the login comes from the secret and the address from `APP_DATABASE_HOST`,
-    `APP_DATABASE_PORT` and `APP_DATABASE_NAME`. Raises `DatabaseSecretError` when it cannot.
+    The Secrets Manager client is built on first use; tests hand in a fake.
     """
-    secret_id = settings.database_secret_arn
-    if secret_id is None:
-        return settings.database_url
-    if not settings.database_host or not settings.database_name:
-        raise DatabaseSecretError(
-            "APP_DATABASE_SECRET_ARN needs APP_DATABASE_HOST and APP_DATABASE_NAME as well"
+
+    def __init__(self, client: SecretsClient | None = None) -> None:
+        self._client = client
+
+    def resolve(self, settings: Settings) -> str | URL:
+        """Without `APP_DATABASE_SECRET_ARN` (local development, tests) this is
+        `APP_DATABASE_URL`, as before. With it, the login comes from the secret and the address
+        from `APP_DATABASE_HOST`, `APP_DATABASE_PORT` and `APP_DATABASE_NAME`. Raises
+        `DatabaseSecretError` when it cannot; it never falls back to `APP_DATABASE_URL` then.
+        """
+        secret_id = settings.database_secret_arn
+        if secret_id is None:
+            return settings.database_url
+        if not secret_id:
+            raise DatabaseSecretError("APP_DATABASE_SECRET_ARN is set but empty")
+        if not settings.database_host or not settings.database_name:
+            raise DatabaseSecretError(
+                "APP_DATABASE_SECRET_ARN needs APP_DATABASE_HOST and APP_DATABASE_NAME as well"
+            )
+        username, password = _read_login(self._client, secret_id)
+        return URL.create(
+            "postgresql+asyncpg",
+            username=username,
+            password=password,
+            host=settings.database_host,
+            port=settings.database_port,
+            database=settings.database_name,
+            query=_QUERY,
         )
-    username, password = _read_login(client or _secrets_manager(), secret_id)
-    return URL.create(
-        "postgresql+asyncpg",
-        username=username,
-        password=password,
-        host=settings.database_host,
-        port=settings.database_port,
-        database=settings.database_name,
-        query=_QUERY,
-    )
