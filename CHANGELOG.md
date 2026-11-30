@@ -6,8 +6,9 @@ is listed under "Manual steps".
 ## Unreleased
 
 - Lambda handler for the `jobs` image (`app.worker.lambda_handler`, adapter
-  `adapters/inbound/lambda_jobs.py`): the event names `run-due-jobs`, `list-feedback` or
-  `migrate` (new `Migrator` port, `AlembicMigrator` outbound adapter); an unknown command is
+  `adapters/inbound/lambda_jobs.py`): the event names `run-due-jobs`, `list-feedback`,
+  `mark-reviewed` (with an `id`) or `migrate` (new `Migrator` port, `AlembicMigrator` outbound
+  adapter); the listing is cut at 400,000 characters; an unknown command is
   refused and a failed command fails the invoke. The `jobs` target now runs the Lambda runtime
   interface client (`requirements-lambda.txt`); `prod` is unchanged. To run a command in a
   container, override the command (`python -m app run-due-jobs`).

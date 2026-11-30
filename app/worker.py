@@ -78,8 +78,8 @@ def lambda_handler(
 ) -> dict[str, object]:
     """The AWS Lambda entry of the `jobs` image (`app.worker.lambda_handler`).
 
-    The event names `run-due-jobs`, `list-feedback` or `migrate`; anything else is refused and a
-    command that fails raises, so AWS records the invoke as failed.
+    The event names `run-due-jobs`, `list-feedback`, `migrate` or `mark-reviewed` (with an `id`);
+    anything else is refused and a command that fails raises, so AWS records the invoke as failed.
     """
     settings = settings or Settings()
     logging.getLogger().setLevel(settings.log_level)
@@ -89,6 +89,7 @@ def lambda_handler(
             event,
             runner=build_runner(settings, wiring),
             reviews=ListUnreviewed(wiring.feedback),
+            marks=MarkReviewed(wiring.feedback),
             migrator=AlembicMigrator(wiring.engine),
         )
 

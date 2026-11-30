@@ -8,14 +8,17 @@ as AWS's runtime does.
 import asyncio
 import logging
 from collections.abc import Iterator
-from uuid import uuid4
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.adapters.inbound.lambda_jobs import UnknownCommandError
+from app.adapters.inbound.lambda_jobs import CommandFailedError, UnknownCommandError
+from app.adapters.outbound.db import SqlFeedbackStore, create_engine, create_session_factory
+from app.domain.feedback import GeneralMessage, ReceivedFeedback
 from app.settings import Settings
 from app.worker import lambda_handler
 
@@ -102,3 +105,35 @@ def test_migrate_leaves_the_process_logging_alone(fresh_database: Settings) -> N
 
     assert not existing.disabled
     assert root.handlers == handlers
+
+
+async def _save(settings: Settings, received: ReceivedFeedback) -> None:
+    engine = create_engine(settings)
+    try:
+        await SqlFeedbackStore(create_session_factory(engine)).save(received)
+    finally:
+        await engine.dispose()
+
+
+def test_mark_reviewed_takes_a_message_off_the_listing(fresh_database: Settings) -> None:
+    lambda_handler({"command": "migrate"}, None, fresh_database)
+    id_ = UUID(int=7)
+    saved = ReceivedFeedback(
+        id=id_,
+        received_at=datetime(2026, 11, 29, 12, 0, tzinfo=UTC),
+        feedback=GeneralMessage(message="Hello"),
+    )
+    asyncio.run(_save(fresh_database, saved))
+
+    listed = lambda_handler({"command": "list-feedback"}, None, fresh_database)
+    assert str(id_) in str(listed["output"]) and "1 unreviewed" in str(listed["output"])
+
+    marked = lambda_handler({"command": "mark-reviewed", "id": str(id_)}, None, fresh_database)
+    assert marked["output"] == f"marked reviewed: {id_}\n"
+    assert lambda_handler({"command": "list-feedback"}, None, fresh_database)["output"] == (
+        "0 unreviewed\n"
+    )
+
+    # An id nobody has fails the invoke.
+    with pytest.raises(CommandFailedError, match="no message with that id"):
+        lambda_handler({"command": "mark-reviewed", "id": str(UUID(int=8))}, None, fresh_database)

@@ -12,6 +12,7 @@ from app.adapters.inbound.lambda_jobs import (
     COMMANDS,
     MAX_LISTING_CHARACTERS,
     CommandFailedError,
+    MissingIdError,
     UnknownCommandError,
     handle_invoke,
 )
@@ -50,24 +51,42 @@ class FakeMigrator:
             raise self.error
 
 
+class FakeMarks:
+    def __init__(self, known: set[UUID]) -> None:
+        self.known = known
+        self.marked: list[UUID] = []
+
+    async def mark_reviewed(self, id: UUID) -> bool:
+        self.marked.append(id)
+        return id in self.known
+
+
 class World:
     def __init__(
         self,
         runner: FakeRunner | None = None,
         reviews: FakeReviews | None = None,
         migrator: FakeMigrator | None = None,
+        marks: FakeMarks | None = None,
     ) -> None:
         self.runner = runner or FakeRunner(JobResult("purge-old-feedback", JobStatus.RAN))
         self.reviews = reviews or FakeReviews()
         self.migrator = migrator or FakeMigrator()
+        self.marks = marks or FakeMarks({UUID(int=1)})
 
     async def invoke(self, event: object) -> dict[str, object]:
         return await handle_invoke(
-            event, runner=self.runner, reviews=self.reviews, migrator=self.migrator
+            event,
+            runner=self.runner,
+            reviews=self.reviews,
+            marks=self.marks,
+            migrator=self.migrator,
         )
 
     def touched_nothing(self) -> bool:
-        return not (self.runner.runs or self.reviews.listed or self.migrator.upgrades)
+        return not (
+            self.runner.runs or self.reviews.listed or self.migrator.upgrades or self.marks.marked
+        )
 
 
 def received(message: str) -> ReceivedFeedback:
@@ -149,7 +168,6 @@ async def test_a_failed_migration_fails_the_invoke() -> None:
         {"command": None},
         {"command": ""},
         {"command": "purge"},
-        {"command": "mark-reviewed"},
         {"command": "serve"},
         {"command": "RUN-DUE-JOBS"},
         {"command": " run-due-jobs"},
@@ -224,3 +242,50 @@ async def test_a_listed_command_without_a_branch_is_refused_not_run_as_a_migrati
     with pytest.raises(UnknownCommandError):
         await world.invoke({"command": "gobbledygook"})
     assert world.touched_nothing()
+
+
+async def test_mark_reviewed_marks_the_one_message_and_changes_nothing_else() -> None:
+    world = World()
+    answer = await world.invoke({"command": "mark-reviewed", "id": str(UUID(int=1))})
+    assert answer == {
+        "command": "mark-reviewed",
+        "exit_code": 0,
+        "output": f"marked reviewed: {UUID(int=1)}\n",
+    }
+    assert world.marks.marked == [UUID(int=1)]
+    assert world.runner.runs == 0 and world.reviews.listed == 0 and world.migrator.upgrades == 0
+
+
+@pytest.mark.parametrize("id_text", ["not-an-id", "", "1", "x" * 100_000, "{" * 40])
+async def test_mark_reviewed_with_text_that_is_no_id_fails_the_invoke_without_echoing_it(
+    id_text: str,
+) -> None:
+    world = World()
+    with pytest.raises(CommandFailedError) as raised:
+        await world.invoke({"command": "mark-reviewed", "id": id_text})
+    assert str(raised.value) == "mark-reviewed exited with code 1:\nnot a message id\n"
+    assert world.marks.marked == []
+
+
+async def test_mark_reviewed_of_an_unknown_message_fails_the_invoke() -> None:
+    world = World()
+    with pytest.raises(CommandFailedError, match="no message with that id"):
+        await world.invoke({"command": "mark-reviewed", "id": str(UUID(int=2))})
+
+
+@pytest.mark.parametrize("event_id", [None, 1, ["a"], {"a": 1}, b"x", True])
+async def test_mark_reviewed_without_an_id_in_text_is_refused(event_id: object) -> None:
+    world = World()
+    with pytest.raises(MissingIdError) as raised:
+        await world.invoke({"command": "mark-reviewed", "id": event_id})
+    assert str(raised.value) == "mark-reviewed needs an id, as text"
+    with pytest.raises(MissingIdError):
+        await world.invoke({"command": "mark-reviewed"})
+    assert world.touched_nothing()
+
+
+async def test_the_id_is_read_only_by_mark_reviewed() -> None:
+    world = World()
+    await world.invoke({"command": "list-feedback", "id": "garbage"})
+    await world.invoke({"command": "migrate", "id": str(UUID(int=1))})
+    assert world.marks.marked == []
