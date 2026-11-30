@@ -37,12 +37,26 @@ On AWS the database password is not in the environment. Set `APP_DATABASE_SECRET
 address of the Secrets Manager secret RDS keeps for the master user, a JSON object with
 `username` and `password`) together with `APP_DATABASE_HOST`, `APP_DATABASE_PORT` (default 5432)
 and `APP_DATABASE_NAME`; the web server and the jobs function both read the login from the secret
-when they start, over an encrypted connection (the server's certificate is not verified yet), and `APP_DATABASE_URL` is then unused. The function's role needs
+when they start, over an encrypted connection that checks the server's certificate and host name
+(`APP_DATABASE_HOST` must be the address on the certificate, the RDS endpoint name, not an IP
+address), and `APP_DATABASE_URL` is then unused. The function's role needs
 `secretsmanager:GetSecretValue` on that one secret. If the secret cannot be read, the start
 fails, with an error that never carries the secret. Without `APP_DATABASE_SECRET_ARN` (local
 development, tests) the service connects with `APP_DATABASE_URL`. The `alembic` command line, run
 by hand, always reads `APP_DATABASE_URL`. The AWS library (`boto3`) is imported only in
 `app/adapters/outbound/aws/`, and an import-linter contract keeps it there.
+
+RDS rotates the master secret on a schedule (7 days by default). The jobs function reads the
+secret on every invoke and is unaffected. A running web server reads it at start and again when the
+database refuses its password: it then connects with the new one, with no restart. When the secret
+still holds the refused password it does not try again for 30 seconds.
+
+The certificate authorities are Amazon's RDS bundle for every region,
+`app/adapters/outbound/db/rds-global-bundle.pem`, shipped in the image. It came from
+`https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem` (sha256
+`90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b`). To refresh it, download that
+file again, replace the copy, and update this checksum. The connection is refused if the bundle
+does not vouch for the database's certificate.
 
 ## Receiving feedback
 

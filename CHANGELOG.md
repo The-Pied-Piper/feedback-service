@@ -8,10 +8,15 @@ is listed under "Manual steps".
 - The database password can be read from AWS Secrets Manager: set `APP_DATABASE_SECRET_ARN`
   (with `APP_DATABASE_HOST`, `APP_DATABASE_PORT`, `APP_DATABASE_NAME`) and `build_wiring` reads
   the login through the new outbound adapter `adapters/outbound/aws/database_secret.py` and
-  `create_engine` builds the connection from it, over an encrypted connection (certificate not
-  verified yet); the web server and the jobs function share it. Unset, `APP_DATABASE_URL` is used as before.
+  `create_engine` builds the connection from it, over an encrypted connection; the web server and
+  the jobs function share it. Unset, `APP_DATABASE_URL` is used as before.
   `boto3` is a runtime dependency (both images); a new import-linter contract keeps it, and
   `botocore`, out of everything but that package. A secret that cannot be read fails the start.
+- The database connection verifies the server: TLS against the bundled RDS authorities with the
+  host name checked (`APP_DATABASE_HOST` must be the endpoint name; a socket path is refused). A
+  web server whose password was rotated reads the secret again when the database refuses it, once
+  per 30 seconds at most, with no restart. The AWS libraries' loggers are pinned to INFO including
+  child loggers already set to DEBUG.
 - The OpenAPI base path is now `/feedback/v1` (was `/feedback/api/v1`), so every service behind
   the shared gateway is reached at `/<service>/v1`. Anything that calls the old path must change.
 - Lambda handler for the `jobs` image (`app.worker.lambda_handler`, adapter

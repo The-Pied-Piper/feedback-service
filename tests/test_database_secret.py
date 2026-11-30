@@ -135,3 +135,23 @@ def test_a_debug_log_level_does_not_put_the_password_in_the_log(
     assert login.password == PASSWORD  # the stand-in was really asked
     assert PASSWORD not in caplog.text
     assert "SecretString" not in caplog.text
+
+
+def test_a_child_logger_set_to_debug_on_its_own_is_pinned_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`botocore.parsers` logs response bodies; setting it to DEBUG must not bring them back."""
+    child = logging.getLogger("botocore.parsers")
+    saved = {n: logging.getLogger(n).level for n in ("botocore", "botocore.parsers")}
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "ca-central-1")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://127.0.0.1:9")  # nothing answers: read fails
+    try:
+        child.setLevel(logging.DEBUG)
+        with pytest.raises(DatabaseSecretError):
+            DatabaseLoginReader().read(SECRET_ARN)
+        assert child.getEffectiveLevel() >= logging.INFO
+    finally:
+        for name, level in saved.items():
+            logging.getLogger(name).setLevel(level)

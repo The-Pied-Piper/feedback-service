@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.adapters.outbound.aws import DatabaseLoginReader, SecretsClient
+from app.adapters.outbound.aws import DatabaseLoginReader, RotatingDatabaseLogin, SecretsClient
 from app.adapters.outbound.clock import SystemClock
 from app.adapters.outbound.db import SqlFeedbackStore, create_engine, create_session_factory
 from app.adapters.outbound.id_generator import UuidGenerator
@@ -39,8 +39,10 @@ def build_wiring(settings: Settings, secrets: SecretsClient | None = None) -> Wi
     if settings.database_secret_arn is None:
         engine = create_engine(settings)
     else:
-        login = DatabaseLoginReader(secrets).read(settings.database_secret_arn)
-        engine = create_engine(settings, username=login.username, password=login.password)
+        # Read now, so a start that cannot read the secret fails; read again when the database
+        # refuses the password (RDS rotates it), so a warm process needs no restart.
+        login = RotatingDatabaseLogin(DatabaseLoginReader(secrets), settings.database_secret_arn)
+        engine = create_engine(settings, login=login)
     session_factory = create_session_factory(engine)
     return Wiring(
         engine=engine,
