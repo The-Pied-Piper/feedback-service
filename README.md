@@ -9,7 +9,7 @@ in `tools/service_gen/` and is driven by `openapi/openapi.yml`.
 Everything runs in Docker via `./dev.sh`; no local Python needed.
 
 ```sh
-./dev.sh up            # app on http://localhost:8080/feedback/api/v1/ui + postgres on :5432
+./dev.sh up            # app on http://localhost:8080/feedback/v1/ui + postgres on :5432
 ./dev.sh docs          # open Swagger UI
 ./dev.sh migrate       # apply Alembic migrations
 ./dev.sh test          # pytest
@@ -35,7 +35,7 @@ Copy `.env.example` to `.env` to change host ports or the log level.
 
 ## Receiving feedback
 
-The website's Contact us form posts to four endpoints under `/feedback/api/v1`, one per kind:
+The website's Contact us form posts to four endpoints under `/feedback/v1`, one per kind:
 `POST /bug-reports`, `/improvement-requests`, `/content-requests`, `/general-messages`. Each
 answers `201` with only an id. One service, `ReceiveFeedback`, does the same steps for every kind:
 a filled hidden `website` field gets a fake id and nothing is kept; more than

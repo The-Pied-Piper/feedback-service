@@ -23,7 +23,7 @@ from app.generated.handlers import Adapters
 from app.settings import Settings
 from app.wiring import Wiring
 
-BASE = "/feedback/api/v1"
+BASE = "/feedback/v1"
 LIMIT = 3
 
 
