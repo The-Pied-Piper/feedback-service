@@ -1,0 +1,181 @@
+name: Publish image
+
+# Builds the production images (the web image and the jobs image) and pushes them to the dev ECR
+# repositories on every merge to main (main only takes pull requests with green CI), using short-lived
+# OIDC roles (no stored keys), one role per repository. Each push does nothing until its repository
+# variables are set: AWS_ACCOUNT_ID_DEV with AWS_ECR_PUSH_ROLE_ARN_DEV (web) or
+# AWS_ECR_PUSH_ROLE_ARN_JOBS_DEV (jobs), which happens once the ECR repositories and the roles exist.
+#
+# A deploy job per image then points the dev Lambda function at that image, through a second role that
+# can do nothing else. It stays off until AWS_LAMBDA_DEPLOY_ROLE_ARN_DEV and LAMBDA_FUNCTION_NAME_DEV
+# (web) or AWS_LAMBDA_DEPLOY_ROLE_ARN_JOBS_DEV and LAMBDA_FUNCTION_NAME_JOBS_DEV (jobs) are set too.
+# No job declares `environment:` (that changes the token's subject and the roles stop matching).
+# Actions are pinned by commit; Dependabot (github-actions) keeps the tags in the comments current.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One group per ref, so a manual run on another branch cannot replace the newest
+  # waiting run on main.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Variables, not secrets: account ids and role ARNs are not secret.
+    # main only, also for a manual run: the role trusts nothing else.
+    if: ${{ github.ref == 'refs/heads/main' && vars.AWS_ACCOUNT_ID_DEV != '' && vars.AWS_ECR_PUSH_ROLE_ARN_DEV != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN_DEV }}
+          role-session-name: feedback-service-publish-${{ github.run_id }}
+          role-duration-seconds: 1800
+          aws-region: ca-central-1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The same command as pushing by hand.
+      - name: Push the web image
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_DEV }}
+        run: ./dev.sh push-image dev "$ACCOUNT_ID"
+
+      # The build tag the push command used (sha- and the 12-character commit id), for the deploy job.
+      - name: Name the pushed image
+        id: tag
+        run: |
+          set -euo pipefail
+          tag="sha-$(git rev-parse --short=12 HEAD)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  publish-jobs:
+    # The jobs image has its own repository and its own role.
+    if: ${{ github.ref == 'refs/heads/main' && vars.AWS_ACCOUNT_ID_DEV != '' && vars.AWS_ECR_PUSH_ROLE_ARN_JOBS_DEV != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN_JOBS_DEV }}
+          role-session-name: feedback-service-jobs-publish-${{ github.run_id }}
+          role-duration-seconds: 1800
+          aws-region: ca-central-1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Push the jobs image
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_DEV }}
+        run: ./dev.sh push-image dev "$ACCOUNT_ID" --jobs
+
+      - name: Name the pushed image
+        id: tag
+        run: |
+          set -euo pipefail
+          tag="sha-$(git rev-parse --short=12 HEAD)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    # Switches the dev web function to the image the publish job just pushed. It runs
+    # in its own job so that only this job holds the deploy role. Runs go one at a
+    # time (the workflow's concurrency group), newest last: if several merges queue up
+    # behind a running deploy, only the newest waiting run is kept.
+    needs: publish
+    if: ${{ github.ref == 'refs/heads/main' && vars.AWS_ACCOUNT_ID_DEV != '' && vars.AWS_LAMBDA_DEPLOY_ROLE_ARN_DEV != '' && vars.LAMBDA_FUNCTION_NAME_DEV != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_LAMBDA_DEPLOY_ROLE_ARN_DEV }}
+          role-session-name: feedback-service-deploy-${{ github.run_id }}
+          role-duration-seconds: 900
+          aws-region: ca-central-1
+
+      - name: Switch the function to the new image
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_DEV }}
+          FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME_DEV }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^sha-[0-9a-f]{12,40}$ ]] || { echo "unexpected image tag" >&2; exit 1; }
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "unexpected account id" >&2; exit 1; }
+          image_uri="$ACCOUNT_ID.dkr.ecr.ca-central-1.amazonaws.com/feedback-service-dev:$TAG"
+          aws lambda update-function-code --function-name "$FUNCTION_NAME" --image-uri "$image_uri" --output text --query LastUpdateStatus
+          # Waits until the update has finished; fails if it did not succeed.
+          aws lambda wait function-updated --function-name "$FUNCTION_NAME"
+          echo "dev now runs $image_uri"
+
+      # The dev feedback API (api-dev.aftertaxlens.com) must answer healthy after the switch. This
+      # shows the API is up, not which version answers (readyz returns no version). A failure turns
+      # the run red.
+      - name: Check the API is ready
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if curl --fail --silent --show-error --max-time 10 https://api-dev.aftertaxlens.com/feedback/v1/status/readyz; then
+              echo
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "the API did not become ready after the deploy" >&2
+          exit 1
+
+  deploy-jobs:
+    # Switches the dev jobs function to the image the publish-jobs job just pushed, through the
+    # jobs deploy role, which can do nothing else. Not behind the API, so there is no readiness
+    # check; `aws lambda wait function-updated` fails the run if the update did not succeed.
+    needs: publish-jobs
+    if: ${{ github.ref == 'refs/heads/main' && vars.AWS_ACCOUNT_ID_DEV != '' && vars.AWS_LAMBDA_DEPLOY_ROLE_ARN_JOBS_DEV != '' && vars.LAMBDA_FUNCTION_NAME_JOBS_DEV != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_LAMBDA_DEPLOY_ROLE_ARN_JOBS_DEV }}
+          role-session-name: feedback-service-jobs-deploy-${{ github.run_id }}
+          role-duration-seconds: 900
+          aws-region: ca-central-1
+
+      - name: Switch the jobs function to the new image
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_DEV }}
+          FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME_JOBS_DEV }}
+          TAG: ${{ needs.publish-jobs.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^sha-[0-9a-f]{12,40}$ ]] || { echo "unexpected image tag" >&2; exit 1; }
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "unexpected account id" >&2; exit 1; }
+          image_uri="$ACCOUNT_ID.dkr.ecr.ca-central-1.amazonaws.com/feedback-service-jobs-dev:$TAG"
+          aws lambda update-function-code --function-name "$FUNCTION_NAME" --image-uri "$image_uri" --output text --query LastUpdateStatus
+          aws lambda wait function-updated --function-name "$FUNCTION_NAME"
+          echo "dev jobs function now runs $image_uri"

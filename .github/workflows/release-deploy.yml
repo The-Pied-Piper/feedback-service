@@ -1,0 +1,147 @@
+name: Release deploy
+
+# Reusable: called by release.yml on main, after release-push.yml. Points the two prod Lambda
+# functions (web and jobs) at the images that were just pushed, by their digests, each through its own
+# prod-deploy role. The job waits in the prod-deploy GitHub environment for Umar's approval. It never
+# runs on its own. A function whose variables below are unset is skipped (the job ends green with a
+# warning, without deploying it).
+# Actions are pinned by commit; Dependabot (github-actions) keeps the tags in the comments current.
+
+on:
+  workflow_call:
+    inputs:
+      digest:
+        description: The sha256 digest of the web image release-push.yml pushed.
+        required: true
+        type: string
+      jobs_digest:
+        description: The sha256 digest of the jobs image release-push.yml pushed.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Variables of this environment (not secrets): AWS_ACCOUNT_ID_PROD, then for the web function
+    # AWS_LAMBDA_DEPLOY_ROLE_ARN_PROD and LAMBDA_FUNCTION_NAME_PROD, and for the jobs function
+    # AWS_LAMBDA_DEPLOY_ROLE_ARN_JOBS_PROD and LAMBDA_FUNCTION_NAME_JOBS_PROD. The roles trust only
+    # this environment.
+    environment: prod-deploy
+    permissions:
+      id-token: write
+    steps:
+      - name: Check this is a release and the image digests
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          REF: ${{ github.ref }}
+          DIGEST: ${{ inputs.digest }}
+          JOBS_DIGEST: ${{ inputs.jobs_digest }}
+          ROLE_ARN: ${{ vars.AWS_LAMBDA_DEPLOY_ROLE_ARN_PROD }}
+          FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME_PROD }}
+          JOBS_ROLE_ARN: ${{ vars.AWS_LAMBDA_DEPLOY_ROLE_ARN_JOBS_PROD }}
+          JOBS_FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME_JOBS_PROD }}
+        run: |
+          set -euo pipefail
+          [[ "$EVENT_NAME" == release ]] || { echo "not a release event" >&2; exit 1; }
+          [[ "$TAG" =~ ^v[1-9][0-9]{0,5}$ ]] || { echo "unexpected release tag" >&2; exit 1; }
+          [[ "$REF" == "refs/tags/$TAG" ]] || { echo "the run is not for the release tag" >&2; exit 1; }
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "unexpected web image digest" >&2; exit 1; }
+          [[ "$JOBS_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "unexpected jobs image digest" >&2; exit 1; }
+          if [[ -z "$ROLE_ARN" || -z "$FUNCTION_NAME" ]]; then
+            echo "The prod web function is not set up yet (no deploy role or function name): nothing to deploy there."
+            echo "::warning::Web function not deployed: the prod function is not set up yet (no deploy role or function name)."
+            echo "Web function not deployed: no prod function yet." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -z "$JOBS_ROLE_ARN" || -z "$JOBS_FUNCTION_NAME" ]]; then
+            echo "The prod jobs function is not set up yet (no deploy role or function name): nothing to deploy there."
+            echo "::warning::Jobs function not deployed: the prod jobs function is not set up yet (no deploy role or function name)."
+            echo "Jobs function not deployed: no prod jobs function yet." >> "$GITHUB_STEP_SUMMARY"
+            echo "jobs_ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "jobs_ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: ${{ steps.check.outputs.ready == 'true' }}
+        with:
+          role-to-assume: ${{ vars.AWS_LAMBDA_DEPLOY_ROLE_ARN_PROD }}
+          role-session-name: feedback-service-release-deploy-${{ github.run_id }}
+          role-duration-seconds: 900
+          aws-region: ca-central-1
+
+      - name: Switch the web function to the released image
+        if: ${{ steps.check.outputs.ready == 'true' }}
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_PROD }}
+          FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME_PROD }}
+          DIGEST: ${{ inputs.digest }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "unexpected account id" >&2; exit 1; }
+          # The caller file comes from the tagged commit, so the digest it passes is not
+          # trusted on its own: it must be the image that carries this release's tag AND the
+          # build tag of this commit (a build tag exists only if the push job passed its
+          # on-main check for that commit).
+          for t in "$TAG" "sha-${GITHUB_SHA:0:12}"; do
+            got="$(aws ecr batch-get-image --repository-name feedback-service-prod --image-ids "imageTag=$t" --query 'images[0].imageId.imageDigest' --output text)"
+            [[ "$got" == "$DIGEST" ]] || { echo "the digest is not the image tagged $t" >&2; exit 1; }
+          done
+          image_uri="$ACCOUNT_ID.dkr.ecr.ca-central-1.amazonaws.com/feedback-service-prod@$DIGEST"
+          aws lambda update-function-code --function-name "$FUNCTION_NAME" --image-uri "$image_uri" --output text --query LastUpdateStatus
+          # Waits until the update has finished; fails if it did not succeed.
+          aws lambda wait function-updated --function-name "$FUNCTION_NAME"
+          echo "prod web function now runs $image_uri"
+
+      # The prod feedback API must answer healthy after the switch. This shows the API is up, not
+      # which version answers (readyz returns no version). A failure turns the run red.
+      - name: Check the API is ready
+        if: ${{ steps.check.outputs.ready == 'true' }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if curl --fail --silent --show-error --max-time 10 https://api.aftertaxlens.com/feedback/v1/status/readyz; then
+              echo
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "the API did not become ready after the deploy" >&2
+          exit 1
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: ${{ steps.check.outputs.jobs_ready == 'true' }}
+        with:
+          role-to-assume: ${{ vars.AWS_LAMBDA_DEPLOY_ROLE_ARN_JOBS_PROD }}
+          role-session-name: feedback-service-jobs-release-deploy-${{ github.run_id }}
+          role-duration-seconds: 900
+          aws-region: ca-central-1
+
+      - name: Switch the jobs function to the released image
+        if: ${{ steps.check.outputs.jobs_ready == 'true' }}
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_PROD }}
+          FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME_JOBS_PROD }}
+          DIGEST: ${{ inputs.jobs_digest }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "unexpected account id" >&2; exit 1; }
+          # Same check as for the web image: the digest must be the image tagged with this release
+          # and with this commit's build tag.
+          for t in "$TAG" "sha-${GITHUB_SHA:0:12}"; do
+            got="$(aws ecr batch-get-image --repository-name feedback-service-jobs-prod --image-ids "imageTag=$t" --query 'images[0].imageId.imageDigest' --output text)"
+            [[ "$got" == "$DIGEST" ]] || { echo "the digest is not the image tagged $t" >&2; exit 1; }
+          done
+          image_uri="$ACCOUNT_ID.dkr.ecr.ca-central-1.amazonaws.com/feedback-service-jobs-prod@$DIGEST"
+          aws lambda update-function-code --function-name "$FUNCTION_NAME" --image-uri "$image_uri" --output text --query LastUpdateStatus
+          # Waits until the update has finished; fails if it did not succeed.
+          aws lambda wait function-updated --function-name "$FUNCTION_NAME"
+          echo "prod jobs function now runs $image_uri"

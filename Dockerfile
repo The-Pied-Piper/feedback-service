@@ -36,6 +36,17 @@ USER app
 
 # --- prod: the HTTP server ------------------------------------------------------------------
 FROM runtime AS prod
+# AWS Lambda Web Adapter: on Lambda it forwards each request to uvicorn on 8080; anywhere else the
+# file is never run, so this is the same image as before. Pinned by digest (a tag can be moved); it
+# runs inside every invocation and sees every request. The jobs image is built from runtime, so it
+# does not get it.
+USER root
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.1@sha256:46d6625e68cbbdd2efab4a20245977664513f13ffef47915b000d431adcea0b4 /lambda-adapter /opt/extensions/lambda-adapter
+USER app
+# The app serves readiness under the spec's /feedback/v1 prefix; the adapter's default path has no
+# prefix, so wherever this image runs, a deployment that sets this variable itself must use a path
+# the app serves.
+ENV AWS_LWA_READINESS_CHECK_PATH=/feedback/v1/status/readyz
 EXPOSE 8080
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
 
