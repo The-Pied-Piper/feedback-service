@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+import threading
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -30,6 +32,21 @@ _CLIENT_CONFIG = Config(
 # At DEBUG these libraries log whole responses, and the response to GetSecretValue holds the
 # password. The application's own log level (APP_LOG_LEVEL=DEBUG is common) must not reach them.
 _QUIET_LOGGERS = ("boto3", "botocore", "urllib3")
+_log = logging.getLogger(__name__)
+
+
+def _quiet_aws_loggers() -> None:
+    """Raise those libraries' loggers, and every child of them that exists (`botocore.parsers`,
+    which logs the response body, could have been set to DEBUG on its own), to INFO."""
+    for name in list(logging.root.manager.loggerDict):
+        if name.split(".")[0] in _QUIET_LOGGERS:
+            logger = logging.getLogger(name)
+            if logger.level != logging.NOTSET and logger.level < logging.INFO:
+                logger.setLevel(logging.INFO)
+    for name in _QUIET_LOGGERS:
+        logger = logging.getLogger(name)
+        if logger.getEffectiveLevel() < logging.INFO:
+            logger.setLevel(logging.INFO)
 
 
 @dataclass(frozen=True)
@@ -71,11 +88,10 @@ class DatabaseLoginReader:
             # Built here, inside the try: a missing region is an AWS configuration error too.
             client = self._client
             if client is None:
-                for name in _QUIET_LOGGERS:
-                    logger = logging.getLogger(name)
-                    if logger.getEffectiveLevel() < logging.INFO:
-                        logger.setLevel(logging.INFO)
+                _quiet_aws_loggers()
                 client = boto3.client("secretsmanager", config=_CLIENT_CONFIG)
+                # Creating a client registers more child loggers.
+                _quiet_aws_loggers()
             response = client.get_secret_value(SecretId=secret_id)
         except ClientError as error:
             code = error.response.get("Error", {}).get("Code", "unknown")
@@ -99,3 +115,47 @@ class DatabaseLoginReader:
         if not isinstance(password, str) or not password:
             raise DatabaseSecretError("The database secret has no password")
         return DatabaseLogin(username, password)
+
+
+class RotatingDatabaseLogin:
+    """The database login for a process that outlives a password rotation.
+
+    Reads the secret when built (so a start that cannot read it fails, as before) and keeps the
+    login; `refresh` reads it again. RDS rotates the master user's secret on a schedule, and a
+    warm web process then has the old password. A refresh that finds nothing new is not repeated
+    for `retry_after` seconds, so a database that refuses a password the secret really holds does
+    not turn every connection attempt into a call to Secrets Manager."""
+
+    def __init__(
+        self,
+        reader: DatabaseLoginReader,
+        secret_id: str,
+        *,
+        retry_after: float = 30.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._reader = reader
+        self._secret_id = secret_id
+        self._retry_after = retry_after
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._unchanged_at: float | None = None
+        self._login = reader.read(secret_id)
+
+    def current(self) -> DatabaseLogin:
+        return self._login
+
+    def refresh(self) -> DatabaseLogin:
+        """The login read again; the one in use when that is unchanged or was just checked.
+        Raises `DatabaseSecretError` when the secret cannot be read."""
+        with self._lock:
+            now = self._clock()
+            if self._unchanged_at is not None and now - self._unchanged_at < self._retry_after:
+                return self._login
+            fresh = self._reader.read(self._secret_id)
+            if fresh == self._login:
+                self._unchanged_at = now
+            else:
+                self._login = fresh
+                self._unchanged_at = None
+            return self._login

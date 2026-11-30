@@ -31,7 +31,8 @@ async def test_build_wiring_connects_with_the_secrets_login() -> None:
     try:
         assert fake.asked == [SECRET_ARN]
         assert wiring.engine.url.username == "dbadmin"
-        assert wiring.engine.url.password == PASSWORD
+        assert wiring.engine.url.password is None
+        assert PASSWORD not in repr(wiring.engine.url)
         assert wiring.engine.url.host == "db.internal"
     finally:
         await wiring.dispose()
