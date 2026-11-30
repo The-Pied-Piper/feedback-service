@@ -29,9 +29,10 @@ def create_engine(settings: Settings, *, login: LoginSource | None = None) -> As
             "APP_DATABASE_SECRET_ARN needs APP_DATABASE_HOST and APP_DATABASE_NAME as well"
         )
     host, port, database = settings.database_host, settings.database_port, settings.database_name
-    if host.startswith("/"):
-        # asyncpg treats such a host as a Unix socket and then ignores the TLS settings.
-        raise ValueError("APP_DATABASE_HOST must be a host name, not a socket path")
+    if "," in host or "/" in host:
+        # asyncpg takes a comma-separated list of hosts, and any entry starting with "/" is a Unix
+        # socket, which ignores the TLS settings. One host name only.
+        raise ValueError("APP_DATABASE_HOST must be one host name, not a list or a socket path")
     context = tls_context()
 
     # The password is never in the URL (and so in no repr or log line): `connect` supplies it.
