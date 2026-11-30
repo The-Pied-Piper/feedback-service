@@ -85,6 +85,15 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       # The jobs image goes to its own repository through its own role, which can write nowhere else.
+      # Stop here, before any credentials step, if the jobs role is not set: an empty role would
+      # leave the web role's credentials in place and fail later with a confusing error.
+      - name: Check the jobs push role is set
+        env:
+          ROLE_ARN: ${{ vars.AWS_ECR_PUSH_ROLE_ARN_JOBS_PROD }}
+        run: |
+          set -euo pipefail
+          [[ -n "$ROLE_ARN" ]] || { echo "AWS_ECR_PUSH_ROLE_ARN_JOBS_PROD is not set in the prod-image environment" >&2; exit 1; }
+
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN_JOBS_PROD }}
