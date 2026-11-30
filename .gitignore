@@ -161,4 +161,5 @@ cython_debug/
 .vscode
 .devcontainer
 
+# Node (spec linter)
 service_scripts/spec-lint/node_modules/
