@@ -4,7 +4,8 @@ The only module that imports the AWS library; an import-linter contract keeps it
 the composition roots through `app.wiring` and by nothing else, so there is no port for it.
 
 The secret is the one RDS keeps for the master user: a JSON object with `username` and `password`.
-Where the database is (host, port, name) is not secret and comes from the settings. Whatever goes
+This module only reads and checks the login; building the connection (address, driver, TLS) is
+the database adapter's job and choosing the source is the composition root's. Whatever goes
 wrong, the error names the setting and the AWS error code at most: never the secret's content, the
 password or the connection string.
 """
@@ -14,18 +15,13 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from sqlalchemy.engine import URL
 
-from app.settings import Settings
-
-# The database refuses a connection without TLS (the database module's rds.force_ssl). `require`
-# also makes the app refuse to fall back to a plain one.
-_QUERY = {"ssl": "require"}
 # A start that cannot reach Secrets Manager should fail in seconds, not hang until the function's
 # timeout.
 _CLIENT_CONFIG = Config(
@@ -34,6 +30,12 @@ _CLIENT_CONFIG = Config(
 # At DEBUG these libraries log whole responses, and the response to GetSecretValue holds the
 # password. The application's own log level (APP_LOG_LEVEL=DEBUG is common) must not reach them.
 _QUIET_LOGGERS = ("boto3", "botocore", "urllib3")
+
+
+@dataclass(frozen=True)
+class DatabaseLogin:
+    username: str
+    password: str = field(repr=False)
 
 
 class DatabaseSecretError(Exception):
@@ -55,7 +57,9 @@ def _parse(text: str) -> object:
     raise DatabaseSecretError("The database secret is not JSON")
 
 
-def _read_login(client: SecretsClient | None, secret_id: str) -> tuple[str, str]:
+def _read_login(client: SecretsClient | None, secret_id: str) -> DatabaseLogin:
+    if not secret_id:
+        raise DatabaseSecretError("APP_DATABASE_SECRET_ARN is set but empty")
     try:
         # Built here, inside the try: a missing region is an AWS configuration error too.
         if client is None:
@@ -84,40 +88,15 @@ def _read_login(client: SecretsClient | None, secret_id: str) -> tuple[str, str]
         raise DatabaseSecretError("The database secret has no username")
     if not isinstance(password, str) or not password:
         raise DatabaseSecretError("The database secret has no password")
-    return username, password
+    return DatabaseLogin(username, password)
 
 
-class DatabaseUrlResolver:
-    """Where the engine connects to: the secret's login on AWS, `APP_DATABASE_URL` otherwise.
-
-    The Secrets Manager client is built on first use; tests hand in a fake.
-    """
+class DatabaseLoginReader:
+    """Reads the database login from the secret; the client is built on first use (tests hand in
+    a fake). Raises `DatabaseSecretError` when it cannot."""
 
     def __init__(self, client: SecretsClient | None = None) -> None:
         self._client = client
 
-    def resolve(self, settings: Settings) -> str | URL:
-        """Without `APP_DATABASE_SECRET_ARN` (local development, tests) this is
-        `APP_DATABASE_URL`, as before. With it, the login comes from the secret and the address
-        from `APP_DATABASE_HOST`, `APP_DATABASE_PORT` and `APP_DATABASE_NAME`. Raises
-        `DatabaseSecretError` when it cannot; it never falls back to `APP_DATABASE_URL` then.
-        """
-        secret_id = settings.database_secret_arn
-        if secret_id is None:
-            return settings.database_url
-        if not secret_id:
-            raise DatabaseSecretError("APP_DATABASE_SECRET_ARN is set but empty")
-        if not settings.database_host or not settings.database_name:
-            raise DatabaseSecretError(
-                "APP_DATABASE_SECRET_ARN needs APP_DATABASE_HOST and APP_DATABASE_NAME as well"
-            )
-        username, password = _read_login(self._client, secret_id)
-        return URL.create(
-            "postgresql+asyncpg",
-            username=username,
-            password=password,
-            host=settings.database_host,
-            port=settings.database_port,
-            database=settings.database_name,
-            query=_QUERY,
-        )
+    def read(self, secret_id: str) -> DatabaseLogin:
+        return _read_login(self._client, secret_id)

@@ -10,7 +10,7 @@ import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from sqlalchemy.engine import URL
 
-from app.adapters.outbound.aws import DatabaseSecretError, DatabaseUrlResolver
+from app.adapters.outbound.aws import DatabaseLoginReader, DatabaseSecretError
 from app.adapters.outbound.db import create_engine
 from app.settings import Settings
 from app.wiring import build_wiring
@@ -46,17 +46,27 @@ def aws_settings(host: str | None = "db.internal", name: str | None = "feedback"
     )
 
 
-def test_without_a_secret_name_the_database_url_is_used_and_aws_is_not_asked() -> None:
-    settings = Settings(database_url="postgresql+asyncpg://u:p@elsewhere/db")
+def engine_url(fake: FakeSecrets, settings: Settings | None = None) -> URL:
+    """What `build_wiring` does with a secret name, without the session factory."""
+    settings = settings or aws_settings()
+    assert settings.database_secret_arn is not None
+    login = DatabaseLoginReader(fake).read(settings.database_secret_arn)
+    return create_engine(settings, username=login.username, password=login.password).url
+
+
+async def test_without_a_secret_name_the_database_url_is_used_and_aws_is_not_asked() -> None:
     fake = FakeSecrets(RuntimeError("must not be called"))
-    assert DatabaseUrlResolver(fake).resolve(settings) == "postgresql+asyncpg://u:p@elsewhere/db"
-    assert fake.asked == []
+    wiring = build_wiring(Settings(database_url="postgresql+asyncpg://u:p@elsewhere:5/db"), fake)
+    try:
+        assert wiring.engine.url.host == "elsewhere"
+        assert fake.asked == []
+    finally:
+        await wiring.dispose()
 
 
 def test_the_login_comes_from_the_secret_and_the_address_from_the_settings() -> None:
     fake = FakeSecrets(secret_value(username="dbadmin", password=PASSWORD))
-    url = DatabaseUrlResolver(fake).resolve(aws_settings())
-    assert isinstance(url, URL)
+    url = engine_url(fake)
     assert fake.asked == [SECRET_ARN]
     assert url.drivername == "postgresql+asyncpg"
     assert (url.username, url.password) == ("dbadmin", PASSWORD)
@@ -67,17 +77,13 @@ def test_the_login_comes_from_the_secret_and_the_address_from_the_settings() -> 
 
 def test_an_extra_field_in_the_secret_is_ignored() -> None:
     fake = FakeSecrets(secret_value(username="u", password="p", host="x", dbname="y"))
-    url = DatabaseUrlResolver(fake).resolve(aws_settings())
-    assert isinstance(url, URL)
+    url = engine_url(fake)
     assert url.host == "db.internal"
     assert url.database == "feedback"
 
 
 def test_the_dialect_turns_the_tls_query_into_the_driver_setting() -> None:
-    fake = FakeSecrets(secret_value(username="u", password="p"))
-    url = DatabaseUrlResolver(fake).resolve(aws_settings())
-    assert isinstance(url, URL)
-    engine = create_engine(aws_settings(), url)
+    engine = create_engine(aws_settings(), username="u", password="p")
     _, kwargs = engine.dialect.create_connect_args(engine.url)
     assert kwargs["ssl"] == "require"
     assert kwargs["host"] == "db.internal"
@@ -98,16 +104,15 @@ def test_the_dialect_turns_the_tls_query_into_the_driver_setting() -> None:
 )
 def test_a_malformed_secret_fails_without_echoing_it(answer: Mapping[str, object]) -> None:
     with pytest.raises(DatabaseSecretError) as caught:
-        DatabaseUrlResolver(FakeSecrets(answer)).resolve(aws_settings())
+        DatabaseLoginReader(FakeSecrets(answer)).read(SECRET_ARN)
     assert "12345" not in str(caught.value)
     assert "not json" not in str(caught.value)
     assert caught.value.__cause__ is None
 
 
 def test_an_empty_secret_name_fails_and_does_not_fall_back_to_the_database_url() -> None:
-    settings = Settings(database_secret_arn="", database_url="postgresql+asyncpg://u:p@x/db")
     with pytest.raises(DatabaseSecretError, match="empty"):
-        DatabaseUrlResolver(FakeSecrets(RuntimeError("must not be called"))).resolve(settings)
+        DatabaseLoginReader(FakeSecrets(RuntimeError("must not be called"))).read("")
 
 
 def test_no_region_fails_with_the_adapters_own_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -115,7 +120,7 @@ def test_no_region_fails_with_the_adapters_own_error(monkeypatch: pytest.MonkeyP
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AWS_CONFIG_FILE", "/nonexistent")
     with pytest.raises(DatabaseSecretError, match="NoRegionError"):
-        DatabaseUrlResolver().resolve(aws_settings())
+        DatabaseLoginReader().read(SECRET_ARN)
 
 
 def client_error(code: str) -> ClientError:
@@ -125,14 +130,14 @@ def client_error(code: str) -> ClientError:
 @pytest.mark.parametrize("code", ["ResourceNotFoundException", "AccessDeniedException"])
 def test_a_missing_or_forbidden_secret_fails_with_the_aws_code(code: str) -> None:
     with pytest.raises(DatabaseSecretError, match=code) as caught:
-        DatabaseUrlResolver(FakeSecrets(client_error(code))).resolve(aws_settings())
+        DatabaseLoginReader(FakeSecrets(client_error(code))).read(SECRET_ARN)
     assert "arn and details" not in str(caught.value)
 
 
 def test_no_connection_to_aws_fails() -> None:
     error = EndpointConnectionError(endpoint_url="https://secretsmanager.example")
     with pytest.raises(DatabaseSecretError, match="EndpointConnectionError"):
-        DatabaseUrlResolver(FakeSecrets(error)).resolve(aws_settings())
+        DatabaseLoginReader(FakeSecrets(error)).read(SECRET_ARN)
 
 
 @pytest.mark.parametrize(
@@ -140,20 +145,18 @@ def test_no_connection_to_aws_fails() -> None:
     [aws_settings(host=None), aws_settings(name=None), aws_settings(host="")],
     ids=["no host", "no name", "empty host"],
 )
-def test_a_secret_name_without_the_address_fails_before_asking_aws(settings: Settings) -> None:
-    fake = FakeSecrets(RuntimeError("must not be called"))
-    with pytest.raises(DatabaseSecretError, match="APP_DATABASE_HOST"):
-        DatabaseUrlResolver(fake).resolve(settings)
-    assert fake.asked == []
+def test_a_secret_name_without_the_address_fails(settings: Settings) -> None:
+    with pytest.raises(ValueError, match="APP_DATABASE_HOST"):
+        create_engine(settings, username="u", password="p")
 
 
 def test_the_password_is_hidden_in_the_text_form_and_the_repr() -> None:
     fake = FakeSecrets(secret_value(username="dbadmin", password=PASSWORD))
-    url = DatabaseUrlResolver(fake).resolve(aws_settings())
-    assert isinstance(url, URL)
+    url = engine_url(fake)
     assert PASSWORD not in repr(url)
     assert PASSWORD not in url.render_as_string()
     assert PASSWORD not in repr(aws_settings())
+    assert PASSWORD not in repr(DatabaseLoginReader(fake).read(SECRET_ARN))
 
 
 async def test_build_wiring_connects_with_the_secrets_login() -> None:
@@ -212,13 +215,12 @@ def test_a_debug_log_level_does_not_put_the_password_in_the_log(
     try:
         logging.getLogger().setLevel(logging.DEBUG)
         with caplog.at_level(logging.DEBUG):
-            url = DatabaseUrlResolver().resolve(aws_settings())
+            login = DatabaseLoginReader().read(SECRET_ARN)
     finally:
         server.shutdown()
         server.server_close()
         for name, level in saved.items():
             logging.getLogger(name).setLevel(level)
-    assert isinstance(url, URL)
-    assert url.password == PASSWORD  # the stand-in was really asked
+    assert login.password == PASSWORD  # the stand-in was really asked
     assert PASSWORD not in caplog.text
     assert "SecretString" not in caplog.text

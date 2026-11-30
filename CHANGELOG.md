@@ -6,10 +6,10 @@ is listed under "Manual steps".
 ## Unreleased
 
 - The database password can be read from AWS Secrets Manager: set `APP_DATABASE_SECRET_ARN`
-  (with `APP_DATABASE_HOST`, `APP_DATABASE_PORT`, `APP_DATABASE_NAME`) and `build_wiring` resolves
-  the login through the new outbound adapter `adapters/outbound/aws/database_secret.py`, over an
-  encrypted connection (certificate not verified yet);
-  the web server and the jobs function share it. Unset, `APP_DATABASE_URL` is used as before.
+  (with `APP_DATABASE_HOST`, `APP_DATABASE_PORT`, `APP_DATABASE_NAME`) and `build_wiring` reads
+  the login through the new outbound adapter `adapters/outbound/aws/database_secret.py` and
+  `create_engine` builds the connection from it, over an encrypted connection (certificate not
+  verified yet); the web server and the jobs function share it. Unset, `APP_DATABASE_URL` is used as before.
   `boto3` is a runtime dependency (both images); a new import-linter contract keeps it, and
   `botocore`, out of everything but that package. A secret that cannot be read fails the start.
 - The OpenAPI base path is now `/feedback/v1` (was `/feedback/api/v1`), so every service behind

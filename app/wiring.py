@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.adapters.outbound.aws import DatabaseUrlResolver, SecretsClient
+from app.adapters.outbound.aws import DatabaseLoginReader, SecretsClient
 from app.adapters.outbound.clock import SystemClock
 from app.adapters.outbound.db import SqlFeedbackStore, create_engine, create_session_factory
 from app.adapters.outbound.id_generator import UuidGenerator
@@ -34,8 +34,13 @@ class Wiring:
 
 
 def build_wiring(settings: Settings, secrets: SecretsClient | None = None) -> Wiring:
-    """Raises `DatabaseSecretError` when the database secret cannot be read: the start fails."""
-    engine = create_engine(settings, DatabaseUrlResolver(secrets).resolve(settings))
+    """Raises `DatabaseSecretError` when the database secret cannot be read: the start fails.
+    It never falls back to `APP_DATABASE_URL` once `APP_DATABASE_SECRET_ARN` is set."""
+    if settings.database_secret_arn is None:
+        engine = create_engine(settings)
+    else:
+        login = DatabaseLoginReader(secrets).read(settings.database_secret_arn)
+        engine = create_engine(settings, username=login.username, password=login.password)
     session_factory = create_session_factory(engine)
     return Wiring(
         engine=engine,
