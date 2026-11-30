@@ -5,6 +5,8 @@ is listed under "Manual steps".
 
 ## Unreleased
 
+- The OpenAPI base path is now `/feedback/v1` (was `/feedback/api/v1`), so every service behind
+  the shared gateway is reached at `/<service>/v1`. Anything that calls the old path must change.
 - Lambda handler for the `jobs` image (`app.worker.lambda_handler`, adapter
   `adapters/inbound/lambda_jobs.py`): the event names `run-due-jobs`, `list-feedback`,
   `mark-reviewed` (with an `id`) or `migrate` (new `Migrator` port, `AlembicMigrator` outbound

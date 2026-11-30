@@ -3,7 +3,7 @@ info:
   title: Feedback Service
   version: 1.0.0
 servers:
-  - url: http://localhost:8000/feedback/api/v1
+  - url: http://localhost:8000/feedback/v1
     description: local
 paths:
   /status/livez:
