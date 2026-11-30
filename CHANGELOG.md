@@ -5,6 +5,7 @@ is listed under "Manual steps".
 
 ## Unreleased
 
+- CI publishes the images: `./dev.sh push-image` (a service command) pushes the web image, or the jobs image with `--jobs`; `publish-image.yml` does it on every merge to main and switches the dev functions, and `release.yml`, `release-push.yml` and `release-deploy.yml` do it for prod on a published release, in the `prod-image` and `prod-deploy` GitHub environments. See the README, "Publishing the images".
 - The database password can be read from AWS Secrets Manager: set `APP_DATABASE_SECRET_ARN`
   (with `APP_DATABASE_HOST`, `APP_DATABASE_PORT`, `APP_DATABASE_NAME`) and `build_wiring` reads
   the login through the new outbound adapter `adapters/outbound/aws/database_secret.py` and
