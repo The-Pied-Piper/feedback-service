@@ -28,8 +28,10 @@ def create_engine(
 
 
 def _url(settings: Settings, username: str | None, password: str | None) -> str | URL:
-    if username is None or password is None:
+    if username is None and password is None:
         return settings.database_url
+    if username is None or password is None:
+        raise ValueError("A database login needs both a username and a password")
     if not settings.database_host or not settings.database_name:
         raise ValueError(
             "APP_DATABASE_SECRET_ARN needs APP_DATABASE_HOST and APP_DATABASE_NAME as well"

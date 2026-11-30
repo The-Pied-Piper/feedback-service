@@ -57,40 +57,6 @@ def _parse(text: str) -> object:
     raise DatabaseSecretError("The database secret is not JSON")
 
 
-def _read_login(client: SecretsClient | None, secret_id: str) -> DatabaseLogin:
-    if not secret_id:
-        raise DatabaseSecretError("APP_DATABASE_SECRET_ARN is set but empty")
-    try:
-        # Built here, inside the try: a missing region is an AWS configuration error too.
-        if client is None:
-            for name in _QUIET_LOGGERS:
-                logging.getLogger(name).setLevel(logging.INFO)
-            client = boto3.client("secretsmanager", config=_CLIENT_CONFIG)
-        response = client.get_secret_value(SecretId=secret_id)
-    except ClientError as error:
-        code = error.response.get("Error", {}).get("Code", "unknown")
-        raise DatabaseSecretError(
-            f"Could not read the database secret named by APP_DATABASE_SECRET_ARN ({code})"
-        ) from None
-    except BotoCoreError as error:
-        raise DatabaseSecretError(
-            "Could not reach Secrets Manager to read the database secret "
-            f"named by APP_DATABASE_SECRET_ARN ({type(error).__name__})"
-        ) from None
-    text = response.get("SecretString")
-    if not isinstance(text, str):
-        raise DatabaseSecretError("The database secret has no text value")
-    content = _parse(text)
-    if not isinstance(content, dict):
-        raise DatabaseSecretError("The database secret is not a JSON object")
-    username, password = content.get("username"), content.get("password")
-    if not isinstance(username, str) or not username:
-        raise DatabaseSecretError("The database secret has no username")
-    if not isinstance(password, str) or not password:
-        raise DatabaseSecretError("The database secret has no password")
-    return DatabaseLogin(username, password)
-
-
 class DatabaseLoginReader:
     """Reads the database login from the secret; the client is built on first use (tests hand in
     a fake). Raises `DatabaseSecretError` when it cannot."""
@@ -99,4 +65,37 @@ class DatabaseLoginReader:
         self._client = client
 
     def read(self, secret_id: str) -> DatabaseLogin:
-        return _read_login(self._client, secret_id)
+        if not secret_id:
+            raise DatabaseSecretError("APP_DATABASE_SECRET_ARN is set but empty")
+        try:
+            # Built here, inside the try: a missing region is an AWS configuration error too.
+            client = self._client
+            if client is None:
+                for name in _QUIET_LOGGERS:
+                    logger = logging.getLogger(name)
+                    if logger.getEffectiveLevel() < logging.INFO:
+                        logger.setLevel(logging.INFO)
+                client = boto3.client("secretsmanager", config=_CLIENT_CONFIG)
+            response = client.get_secret_value(SecretId=secret_id)
+        except ClientError as error:
+            code = error.response.get("Error", {}).get("Code", "unknown")
+            raise DatabaseSecretError(
+                f"Could not read the database secret named by APP_DATABASE_SECRET_ARN ({code})"
+            ) from None
+        except BotoCoreError as error:
+            raise DatabaseSecretError(
+                "Could not reach Secrets Manager to read the database secret "
+                f"named by APP_DATABASE_SECRET_ARN ({type(error).__name__})"
+            ) from None
+        text = response.get("SecretString")
+        if not isinstance(text, str):
+            raise DatabaseSecretError("The database secret has no text value")
+        content = _parse(text)
+        if not isinstance(content, dict):
+            raise DatabaseSecretError("The database secret is not a JSON object")
+        username, password = content.get("username"), content.get("password")
+        if not isinstance(username, str) or not username:
+            raise DatabaseSecretError("The database secret has no username")
+        if not isinstance(password, str) or not password:
+            raise DatabaseSecretError("The database secret has no password")
+        return DatabaseLogin(username, password)
