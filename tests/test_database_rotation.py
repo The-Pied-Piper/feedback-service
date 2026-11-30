@@ -6,9 +6,13 @@ import logging
 import asyncpg
 import pytest
 
-from app.adapters.outbound.aws import DatabaseLoginReader, RotatingDatabaseLogin
-from app.adapters.outbound.db import engine as engine_module
-from app.adapters.outbound.db.engine import Login, connect_with_rotation, tls_context
+from app.adapters.outbound.aws import (
+    DatabaseLoginReader,
+    DatabaseSecretError,
+    RotatingDatabaseLogin,
+)
+from app.adapters.outbound.db import connection as engine_module
+from app.adapters.outbound.db.connection import Login, connect_with_rotation, tls_context
 from tests.test_database_secret import SECRET_ARN, FakeSecrets, client_error, secret_value
 
 
@@ -127,5 +131,21 @@ async def test_a_secret_that_cannot_be_read_again_leaves_the_original_refusal(
     connector = Connector(accepted="new")
     with caplog.at_level(logging.WARNING), pytest.raises(asyncpg.InvalidPasswordError):
         await new_connection(monkeypatch, Then({}), connector)
-    assert "ThrottlingException" in caplog.text
+    assert "DatabaseSecretError" in caplog.text
     assert connector.tried == ["old"]
+
+
+def test_a_failed_refresh_is_not_repeated_for_a_while() -> None:
+    class Then(FakeSecrets):
+        def get_secret_value(self, *, SecretId: str) -> dict[str, object]:
+            self.asked.append(SecretId)
+            if len(self.asked) > 1:
+                raise client_error("ThrottlingException")
+            return secret_value(username="dbadmin", password="old")
+
+    fake, clock = Then({}), Clock()
+    login = login_for(fake, clock)
+    with pytest.raises(DatabaseSecretError):
+        login.refresh()
+    assert login.refresh().password == "old"  # skipped, not read again
+    assert len(fake.asked) == 2

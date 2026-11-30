@@ -122,9 +122,9 @@ class RotatingDatabaseLogin:
 
     Reads the secret when built (so a start that cannot read it fails, as before) and keeps the
     login; `refresh` reads it again. RDS rotates the master user's secret on a schedule, and a
-    warm web process then has the old password. A refresh that finds nothing new is not repeated
-    for `retry_after` seconds, so a database that refuses a password the secret really holds does
-    not turn every connection attempt into a call to Secrets Manager."""
+    warm web process then has the old password. A refresh that finds nothing new, or fails, is not
+    repeated for `retry_after` seconds, so a database that refuses a password the secret really
+    holds does not turn every connection attempt into a call to Secrets Manager."""
 
     def __init__(
         self,
@@ -152,10 +152,11 @@ class RotatingDatabaseLogin:
             now = self._clock()
             if self._unchanged_at is not None and now - self._unchanged_at < self._retry_after:
                 return self._login
+            # A failed read backs off too, so a database that keeps refusing while Secrets
+            # Manager is down does not turn every request into a call to it.
+            self._unchanged_at = now
             fresh = self._reader.read(self._secret_id)
-            if fresh == self._login:
-                self._unchanged_at = now
-            else:
+            if fresh != self._login:
                 self._login = fresh
                 self._unchanged_at = None
             return self._login

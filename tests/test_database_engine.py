@@ -72,3 +72,9 @@ def test_the_password_is_hidden_in_the_text_form_and_the_repr() -> None:
     assert PASSWORD not in url.render_as_string()
     assert PASSWORD not in repr(aws_settings())
     assert PASSWORD not in repr(DatabaseLoginReader(fake).read(SECRET_ARN))
+
+
+@pytest.mark.parametrize("host", ["/var/run/postgresql", "/tmp"])
+def test_a_socket_path_as_the_host_is_refused_because_it_would_skip_tls(host: str) -> None:
+    with pytest.raises(ValueError, match="socket"):
+        create_engine(aws_settings(host=host), login=StaticLogin("u", "p"))

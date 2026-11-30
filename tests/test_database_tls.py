@@ -13,7 +13,7 @@ from threading import Thread
 
 import pytest
 
-from app.adapters.outbound.db.engine import RDS_CA_BUNDLE, tls_context
+from app.adapters.outbound.db.connection import RDS_CA_BUNDLE, tls_context
 
 DATA = Path(__file__).parent / "data"
 TEST_CA = DATA / "test-ca.pem"
