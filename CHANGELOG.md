@@ -5,6 +5,11 @@ is listed under "Manual steps".
 
 ## Unreleased
 
+- `./dev.sh lint-api` and the `spec-lint.yml` workflow run Spectral and the AEP rules on
+  `openapi/openapi.yml`, as tax-service does (`service_scripts/lint-api.sh`,
+  `service_scripts/spec-lint/`). The create calls are write-only intake, so the two AEP
+  resource-body and id-parameter rules are off with the reason beside them. The spec gained the
+  descriptions, contact and tag list the other rules asked for; the API itself is unchanged.
 - The database password can be read from AWS Secrets Manager: set `APP_DATABASE_SECRET_ARN`
   (with `APP_DATABASE_HOST`, `APP_DATABASE_PORT`, `APP_DATABASE_NAME`) and `build_wiring` reads
   the login through the new outbound adapter `adapters/outbound/aws/database_secret.py` and
