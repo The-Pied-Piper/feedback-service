@@ -6,9 +6,11 @@ from uuid import UUID
 
 import pytest
 
+from app.adapters.inbound import lambda_jobs
 from app.adapters.inbound.feedback_cli import list_feedback_command
 from app.adapters.inbound.lambda_jobs import (
     COMMANDS,
+    MAX_LISTING_CHARACTERS,
     CommandFailedError,
     UnknownCommandError,
     handle_invoke,
@@ -193,14 +195,12 @@ async def test_nothing_in_the_event_but_the_command_is_read() -> None:
 
 
 async def test_a_listing_too_long_to_return_is_cut_between_messages_and_says_how_many() -> None:
-    from app.adapters.inbound import lambda_jobs
-
     big = "x" * 20_000
     messages = [received(f"{n:04d} {big}") for n in range(40)]
     world = World(reviews=FakeReviews(*messages))
     output = str((await world.invoke({"command": "list-feedback"}))["output"])
 
-    assert len(output) <= lambda_jobs.MAX_LISTING_CHARACTERS + 200
+    assert len(output) <= MAX_LISTING_CHARACTERS + 200
     shown = output.count("[general message]")
     assert 0 < shown < 40
     assert output.endswith(f"{40 - shown} more not shown (oldest first); 40 unreviewed\n")
@@ -214,3 +214,13 @@ async def test_a_listing_within_the_bound_is_not_touched() -> None:
     output = str((await world.invoke({"command": "list-feedback"}))["output"])
     assert output.count("[general message]") == 3
     assert output.endswith("3 unreviewed\n") and "not shown" not in output
+
+
+async def test_a_listed_command_without_a_branch_is_refused_not_run_as_a_migration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(lambda_jobs, "COMMANDS", (*COMMANDS, "gobbledygook"))
+    world = World()
+    with pytest.raises(UnknownCommandError):
+        await world.invoke({"command": "gobbledygook"})
+    assert world.touched_nothing()

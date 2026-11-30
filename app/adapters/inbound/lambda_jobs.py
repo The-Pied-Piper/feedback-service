@@ -79,6 +79,9 @@ async def list_feedback_bounded_command(reviews: ListUnreviewedPort, out: TextIO
     return exit_code
 
 
+_REFUSAL = f"unknown command: expected one of {', '.join(COMMANDS)}"
+
+
 class UnknownCommandError(ValueError):
     """The event names no command we run. The message is fixed text, never the event's."""
 
@@ -101,8 +104,12 @@ async def handle_invoke(
         exit_code = await run_due_jobs_command(runner, out)
     elif command == LIST_FEEDBACK:
         exit_code = await list_feedback_bounded_command(reviews, out)
-    else:
+    elif command == MIGRATE:
         exit_code = await migrate_command(migrator, out)
+    else:
+        # Unreachable while every listed command has a branch above: a command added to
+        # COMMANDS without one is refused, never run as the last branch.
+        raise UnknownCommandError(_REFUSAL)
     if exit_code != 0:
         # The output of list-feedback is visitors' text: it is never put in an error.
         detail = "" if command == LIST_FEEDBACK else f":\n{out.getvalue()}"
@@ -114,4 +121,4 @@ def _command_of(event: object) -> str:
     command = event.get("command") if isinstance(event, Mapping) else None
     if isinstance(command, str) and command in COMMANDS:
         return command
-    raise UnknownCommandError(f"unknown command: expected one of {', '.join(COMMANDS)}")
+    raise UnknownCommandError(_REFUSAL)
