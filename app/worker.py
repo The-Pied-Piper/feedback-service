@@ -89,7 +89,7 @@ def lambda_handler(
             event,
             runner=build_runner(settings, wiring),
             reviews=ListUnreviewed(wiring.feedback),
-            migrator=AlembicMigrator(),
+            migrator=AlembicMigrator(wiring.engine),
         )
 
     return asyncio.run(_with_wiring(settings, command))

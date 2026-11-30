@@ -6,6 +6,7 @@ from uuid import UUID
 
 import pytest
 
+from app.adapters.inbound.feedback_cli import list_feedback_command
 from app.adapters.inbound.lambda_jobs import (
     COMMANDS,
     CommandFailedError,
@@ -101,8 +102,6 @@ async def test_a_failed_job_fails_the_invoke_and_says_which() -> None:
 
 
 async def test_list_feedback_answers_with_the_same_text_as_the_command_line() -> None:
-    from app.adapters.inbound.feedback_cli import list_feedback_command
-
     messages = [received("Hello")]
     expected = io.StringIO()
     await list_feedback_command(FakeReviews(*messages), expected)
@@ -191,3 +190,27 @@ async def test_nothing_in_the_event_but_the_command_is_read() -> None:
         }
     )
     assert busy == plain
+
+
+async def test_a_listing_too_long_to_return_is_cut_between_messages_and_says_how_many() -> None:
+    from app.adapters.inbound import lambda_jobs
+
+    big = "x" * 20_000
+    messages = [received(f"{n:04d} {big}") for n in range(40)]
+    world = World(reviews=FakeReviews(*messages))
+    output = str((await world.invoke({"command": "list-feedback"}))["output"])
+
+    assert len(output) <= lambda_jobs.MAX_LISTING_CHARACTERS + 200
+    shown = output.count("[general message]")
+    assert 0 < shown < 40
+    assert output.endswith(f"{40 - shown} more not shown (oldest first); 40 unreviewed\n")
+    # Whole messages only, oldest first: the last one shown is complete.
+    assert f"{shown - 1:04d} {big}" in output
+    assert f"{shown:04d} " not in output
+
+
+async def test_a_listing_within_the_bound_is_not_touched() -> None:
+    world = World(reviews=FakeReviews(*[received(f"m{n}") for n in range(3)]))
+    output = str((await world.invoke({"command": "list-feedback"}))["output"])
+    assert output.count("[general message]") == 3
+    assert output.endswith("3 unreviewed\n") and "not shown" not in output

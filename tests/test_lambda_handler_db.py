@@ -6,6 +6,7 @@ as AWS's runtime does.
 """
 
 import asyncio
+import logging
 from collections.abc import Iterator
 from uuid import uuid4
 
@@ -41,7 +42,7 @@ async def _tables(url: str) -> set[str]:
 
 
 @pytest.fixture
-def fresh_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
+def fresh_database() -> Iterator[Settings]:
     admin_url = Settings().database_url
     name = f"test_{uuid4().hex}"
     try:
@@ -49,9 +50,9 @@ def fresh_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
     except OSError:
         pytest.skip("no database reachable")
     url = make_url(admin_url).set(database=name).render_as_string(hide_password=False)
-    # migrations/env.py reads its own Settings(), so the environment has to name the database.
-    monkeypatch.setenv("APP_DATABASE_URL", url)
-    yield Settings()
+    # Only the settings handed to the handler name this database: the environment still names
+    # the dev one, so a migration that read its own settings would change the wrong database.
+    yield Settings(database_url=url)
     asyncio.run(_admin(f'DROP DATABASE "{name}" WITH (FORCE)', admin_url))
 
 
@@ -88,3 +89,16 @@ def test_an_unknown_command_is_refused_before_the_database_is_touched(
     with pytest.raises(UnknownCommandError):
         lambda_handler({"command": "drop-everything"}, None, fresh_database)
     assert asyncio.run(_tables(fresh_database.database_url)) == set()
+
+
+def test_migrate_leaves_the_process_logging_alone(fresh_database: Settings) -> None:
+    """A warm function runs migrate and later jobs in one process: the loggers that exist, and the
+    root's handlers, must come out of a migration as they went in."""
+    existing = logging.getLogger("app.application.scheduling.due_job_runner")
+    root = logging.getLogger()
+    handlers = list(root.handlers)
+
+    lambda_handler({"command": "migrate"}, None, fresh_database)
+
+    assert not existing.disabled
+    assert root.handlers == handlers
