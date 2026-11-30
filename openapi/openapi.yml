@@ -2,14 +2,26 @@ openapi: "3.0.3"
 info:
   title: Feedback Service
   version: 1.0.0
+  description: >
+    Contact us messages and requests to delete them. Messages are stored for 12 months.
+  contact:
+    name: Feedback Service
 servers:
   - url: http://localhost:8000/feedback/v1
     description: local
+tags:
+  - name: Status
+    description: Liveness and readiness probes.
+  - name: Feedback
+    description: Messages sent through the Contact us form.
+  - name: DataRemoval
+    description: Requests to delete messages.
 paths:
   /status/livez:
     get:
       tags: [Status]
       summary: Check liveness of application.
+      description: Returns 200 while the process is alive.
       operationId: getLivez
       responses:
         "200":
@@ -22,6 +34,7 @@ paths:
     get:
       tags: [Status]
       summary: Check readiness of application.
+      description: Returns 200 when the application can reach its database.
       operationId: getReadyz
       responses:
         "200":

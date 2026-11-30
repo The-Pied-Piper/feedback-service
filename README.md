@@ -14,6 +14,7 @@ Everything runs in Docker via `./dev.sh`; no local Python needed.
 ./dev.sh migrate       # apply Alembic migrations
 ./dev.sh test          # pytest
 ./dev.sh check         # what CI runs: generated-code drift, ruff + spec lint + layer rules, mypy, pytest, migrations
+./dev.sh lint-api      # Spectral and the AEP rules on openapi/openapi.yml (needs Node 20+; CI runs it too, in spec-lint.yml)
 ./dev.sh fresh         # wipe the database volume and start over
 ./dev.sh shell         # bash inside the app container
 ./dev.sh psql          # psql into the dev database
