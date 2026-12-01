@@ -34,6 +34,12 @@ Settings are read from the environment with the `APP_` prefix (see
 `app/settings.py`); `compose.yaml` sets `APP_DATABASE_URL` for the dev database.
 Copy `.env.example` to `.env` to change host ports or the log level.
 
+`APP_CORS_ALLOWED_ORIGINS` lists the website origins the browser may call the API from:
+comma-separated `scheme://host[:port]`, no path, no `*`, no IPv6 literal, internationalised
+names in `xn--` form. It is empty by default, so each deployed environment must set it (the
+infrastructure passes the site's own address); compose allows `http://localhost:5173` for local
+development. A malformed value stops the app at startup.
+
 On AWS the database password is not in the environment. Set `APP_DATABASE_SECRET_ARN` (the
 address of the Secrets Manager secret RDS keeps for the master user, a JSON object with
 `username` and `password`) together with `APP_DATABASE_HOST`, `APP_DATABASE_PORT` (default 5432)
