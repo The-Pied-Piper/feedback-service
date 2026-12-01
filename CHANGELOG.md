@@ -5,7 +5,7 @@ is listed under "Manual steps".
 
 ## Unreleased
 
-- CI publishes the images: `./dev.sh push-image` (a service command) pushes the web image, or the jobs image with `--jobs`; `publish-image.yml` does it on every merge to main and switches the dev functions, and `release.yml`, `release-push.yml` and `release-deploy.yml` do it for prod on a published release, in the `prod-image` and `prod-deploy` GitHub environments. The `prod` image now carries the AWS Lambda Web Adapter (pinned by digest, as in the other service) so the web function answers on Lambda; the `jobs` image does not. See the README, "Publishing the images".
+- CI publishes the images: `./dev.sh push-image` (a service command) pushes the web image, or the jobs image with `--jobs`; `publish-image.yml` does it on every merge to main and switches the dev functions, and `release.yml`, `release-push.yml` and `release-deploy.yml` do it for prod on a published release, in the `prod-image` and `prod-deploy` GitHub environments. The `prod` image now carries the AWS Lambda Web Adapter (pinned by digest, as in the other service) so the web function answers on Lambda; the `jobs` image does not. See the README, "Publishing the images". Running Publish image by hand also takes an optional release tag (for example `v1`) that it adds to both images, which is how the first dev image gets the tag the functions require.
 - `./dev.sh lint-api` and the `spec-lint.yml` workflow run Spectral and the AEP rules on
   `openapi/openapi.yml`, as tax-service does (`service_scripts/lint-api.sh`,
   `service_scripts/spec-lint/`). The create calls are write-only intake, so the two AEP
