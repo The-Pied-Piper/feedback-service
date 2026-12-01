@@ -9,8 +9,6 @@ name: Publish image
 # A deploy job per image then points the dev Lambda function at that image, through a second role that
 # can do nothing else. It stays off until AWS_LAMBDA_DEPLOY_ROLE_ARN_DEV and LAMBDA_FUNCTION_NAME_DEV
 # (web) or AWS_LAMBDA_DEPLOY_ROLE_ARN_JOBS_DEV and LAMBDA_FUNCTION_NAME_JOBS_DEV (jobs) are set too.
-# A manual run (Actions, Publish image, Run workflow) can also add a release tag, such as v1, to both
-# images: it is the same command as pushing by hand and replaces it, since the role can tag what it pushes.
 # No job declares `environment:` (that changes the token's subject and the roles stop matching).
 # Actions are pinned by commit; Dependabot (github-actions) keeps the tags in the comments current.
 
@@ -18,11 +16,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Release tag to add to both images (v and a number from 1, for example v1). Only for the first dev image: the dev functions refuse a sha- build tag as their starting image, so it needs a release tag. Leave empty otherwise."
-        required: false
-        default: ""
 
 permissions:
   contents: read
@@ -62,11 +55,9 @@ jobs:
       - name: Push the web image
         env:
           ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_DEV }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" =~ ^v[1-9][0-9]{0,5}$ ]] || { echo "release_tag must be v and a number, for example v1" >&2; exit 1; }
-          ./dev.sh push-image dev "$ACCOUNT_ID" ${RELEASE_TAG:+"$RELEASE_TAG"}
+          ./dev.sh push-image dev "$ACCOUNT_ID"
 
       # The build tag the push command used (sha- and the 12-character commit id), for the deploy job.
       - name: Name the pushed image
@@ -102,11 +93,9 @@ jobs:
       - name: Push the jobs image
         env:
           ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_DEV }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" =~ ^v[1-9][0-9]{0,5}$ ]] || { echo "release_tag must be v and a number, for example v1" >&2; exit 1; }
-          ./dev.sh push-image dev "$ACCOUNT_ID" ${RELEASE_TAG:+"$RELEASE_TAG"} --jobs
+          ./dev.sh push-image dev "$ACCOUNT_ID" --jobs
 
       - name: Name the pushed image
         id: tag
