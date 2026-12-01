@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to add to both images (v and a number, for example v1). Only for the first dev image: the Lambda functions refuse a sha- tag, so the first image needs a release tag. Leave empty otherwise."
+        description: "Release tag to add to both images (v and a number from 1, for example v1). Only for the first dev image: the dev functions refuse a sha- build tag as their starting image, so it needs a release tag. Leave empty otherwise."
         required: false
         default: ""
 
@@ -63,7 +63,10 @@ jobs:
         env:
           ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_DEV }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: ./dev.sh push-image dev "$ACCOUNT_ID" ${RELEASE_TAG:+"$RELEASE_TAG"}
+        run: |
+          set -euo pipefail
+          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" =~ ^v[1-9][0-9]{0,5}$ ]] || { echo "release_tag must be v and a number, for example v1" >&2; exit 1; }
+          ./dev.sh push-image dev "$ACCOUNT_ID" ${RELEASE_TAG:+"$RELEASE_TAG"}
 
       # The build tag the push command used (sha- and the 12-character commit id), for the deploy job.
       - name: Name the pushed image
@@ -100,7 +103,10 @@ jobs:
         env:
           ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_DEV }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: ./dev.sh push-image dev "$ACCOUNT_ID" ${RELEASE_TAG:+"$RELEASE_TAG"} --jobs
+        run: |
+          set -euo pipefail
+          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" =~ ^v[1-9][0-9]{0,5}$ ]] || { echo "release_tag must be v and a number, for example v1" >&2; exit 1; }
+          ./dev.sh push-image dev "$ACCOUNT_ID" ${RELEASE_TAG:+"$RELEASE_TAG"} --jobs
 
       - name: Name the pushed image
         id: tag
