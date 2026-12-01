@@ -16,6 +16,7 @@ from typing import Any
 from connexion import AsyncApp
 from connexion.middleware import MiddlewarePosition
 from connexion.resolver import Resolver
+from starlette.middleware.cors import CORSMiddleware
 
 from app.adapters.inbound import http_errors
 from app.adapters.inbound.body_limit import BodyLimitMiddleware
@@ -83,6 +84,18 @@ def create_app(settings: Settings | None = None) -> AsyncApp:
         validate_responses=settings.validate_responses,
     )
     http_errors.register_error_handlers(app)
+    if settings.cors_allowed_origins:
+        # Browser access from the website's own origins only. Methods and headers match the
+        # spec today (GET/POST, no header parameters); revisit them with any new operation
+        # or auth. Credentials stay off, and no response header is exposed to page scripts.
+        app.add_middleware(
+            CORSMiddleware,
+            position=MiddlewarePosition.BEFORE_EXCEPTION,
+            allow_origins=settings.cors_allowed_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type"],
+        )
     app.add_middleware(
         BodyLimitMiddleware,
         position=MiddlewarePosition.BEFORE_EXCEPTION,
