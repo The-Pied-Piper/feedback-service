@@ -13,6 +13,8 @@ from typing import Any
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.adapters.inbound.refusal_log import REFUSAL_LOGGED, log_refusal
+
 _BODY = json.dumps(
     {
         "type": "/problems/invalid-argument",
@@ -34,6 +36,7 @@ class BodyLimitMiddleware:
             return
         declared = dict(scope["headers"]).get(b"content-length")
         if declared is not None and self._declared_too_large(declared):
+            self._log(scope, f"Declared length {declared.decode(errors='replace')} bytes.")
             await self._refuse(send)
             return
 
@@ -46,6 +49,8 @@ class BodyLimitMiddleware:
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > self._max_bytes:
+                    if not too_large:
+                        self._log(scope, f"More than {self._max_bytes} bytes were sent.")
                     too_large = True
                     # Hand the application an empty, finished body; the answer is sent below.
                     return {"type": "http.request", "body": b"", "more_body": False}
@@ -65,6 +70,13 @@ class BodyLimitMiddleware:
         await self._app(scope, limited_receive, guarded_send)
         if too_large and not started:
             await self._refuse(send)
+
+    @staticmethod
+    def _log(scope: Scope, detail: str) -> None:
+        """The body is never read, so the record has its size and no text. Marks the request so
+        the error handlers, which still run for a body cut short, do not log it a second time."""
+        scope[REFUSAL_LOGGED] = True
+        log_refusal(413, "/problems/invalid-argument", str(scope.get("path", "")), detail=detail)
 
     def _declared_too_large(self, declared: bytes) -> bool:
         # A length is plain digits and never needs more than 12 of them. Anything longer is

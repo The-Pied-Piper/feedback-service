@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 
 
 @dataclass(frozen=True)
@@ -11,3 +12,6 @@ class Problem:
 
     field: str
     reason: str
+    # The text that broke the rule. Never sent to the visitor; the HTTP adapter logs it for
+    # refused requests. Left out of equality and repr so it cannot leak through either.
+    rejected: str | None = dataclass_field(default=None, compare=False, repr=False)

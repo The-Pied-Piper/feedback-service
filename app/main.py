@@ -65,7 +65,8 @@ def build_adapters(settings: Settings, wiring: Wiring) -> Adapters:
 def create_app(settings: Settings | None = None) -> AsyncApp:
     settings = settings or Settings()
     logging.basicConfig(level=settings.log_level)
-    # Connexion logs the value of a field that failed validation; a visitor's text is never logged.
+    # Connexion logs the value of a field that failed validation, valid or not; only the refusal log
+    # (refusal_log.py) writes refused text, cut and with emails left out.
     logging.getLogger("connexion.validators.json").setLevel(logging.WARNING)
     wiring = build_wiring(settings)
 
