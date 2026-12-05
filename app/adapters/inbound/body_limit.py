@@ -14,7 +14,12 @@ from typing import Any
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _BODY = json.dumps(
-    {"error": {"code": 413, "status": "INVALID_ARGUMENT", "message": "The message is too large."}}
+    {
+        "type": "/problems/invalid-argument",
+        "title": "Request too large",
+        "status": 413,
+        "detail": "The message is too large.",
+    }
 ).encode()
 
 
@@ -77,7 +82,7 @@ class BodyLimitMiddleware:
             "type": "http.response.start",
             "status": 413,
             "headers": [
-                (b"content-type", b"application/json"),
+                (b"content-type", b"application/problem+json"),
                 (b"content-length", str(len(_BODY)).encode()),
             ],
         }

@@ -1,9 +1,9 @@
-"""HTTP error responses: translates domain and application errors into the AIP-193 error shape.
+"""HTTP error responses: translates domain and application errors into problem+json (RFC 9457).
 
 Errors carry no HTTP knowledge; this inbound adapter owns the status codes and bodies. The body is
-``{"error": {"code", "status", "message", "details"}}`` as in Google's AIP-193; a refused field is
-named in ``details`` as a ``google.rpc.BadRequest`` field violation. `create_app` in `main.py`
-only registers it.
+``{"type", "title", "status", "detail"}`` plus, when fields were refused, ``violations`` naming
+each field and the reason in plain words. What a visitor typed is never put in any of them.
+`create_app` in `main.py` only registers it.
 """
 
 from __future__ import annotations
@@ -39,20 +39,20 @@ _DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     DomainError: 400,
 }
 
-_STATUS_NAME = {
-    400: "INVALID_ARGUMENT",
-    404: "NOT_FOUND",
-    409: "ALREADY_EXISTS",
-    415: "INVALID_ARGUMENT",
-    422: "INVALID_ARGUMENT",
-    429: "RESOURCE_EXHAUSTED",
-    413: "INVALID_ARGUMENT",
-    500: "INTERNAL",
-    501: "UNIMPLEMENTED",
-    503: "UNAVAILABLE",
+# Status -> (problem type, title). The type is a relative reference, as in tax-service.
+_PROBLEMS = {
+    400: ("/problems/invalid-argument", "Invalid argument"),
+    404: ("/problems/not-found", "Not found"),
+    409: ("/problems/already-exists", "Already exists"),
+    413: ("/problems/invalid-argument", "Request too large"),
+    415: ("/problems/invalid-argument", "Unsupported media type"),
+    422: ("/problems/invalid-argument", "Invalid argument"),
+    429: ("/problems/resource-exhausted", "Too many messages"),
+    500: ("/problems/internal", "Internal error"),
+    501: ("/problems/unimplemented", "Not implemented"),
+    503: ("/problems/unavailable", "Service unavailable"),
 }
 
-_BAD_REQUEST = "type.googleapis.com/google.rpc.BadRequest"
 # Connexion's validation messages quote the value that failed ("'<what was sent>' is too long -
 # 'message'"). What a visitor typed is never echoed back, so only the field name is taken from them.
 _TOO_LONG = re.compile(r" is too long - '([^']+)'$", re.DOTALL)
@@ -75,27 +75,18 @@ def register_error_handlers(app: AsyncApp) -> None:
 
 
 def error_response(
-    status: int, message: str, violations: list[tuple[str, str]] | None = None
+    status: int, detail: str, violations: list[tuple[str, str]] | None = None
 ) -> ConnexionResponse:
-    error: dict[str, Any] = {
-        "code": status,
-        "status": _STATUS_NAME.get(status, "UNKNOWN"),
-        "message": message,
-    }
+    type_, title = _PROBLEMS.get(status, ("about:blank", "Error"))
+    body: dict[str, Any] = {"type": type_, "title": title, "status": status, "detail": detail}
     if violations:
-        error["details"] = [
-            {
-                "@type": _BAD_REQUEST,
-                "fieldViolations": [
-                    {"field": field, "description": description}
-                    for field, description in violations
-                ],
-            }
+        body["violations"] = [
+            {"field": field, "description": description} for field, description in violations
         ]
     return ConnexionResponse(
         status_code=status,
-        content_type="application/json",
-        body=json.dumps({"error": error}),
+        content_type="application/problem+json",
+        body=json.dumps(body),
     )
 
 

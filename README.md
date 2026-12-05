@@ -74,7 +74,7 @@ a filled hidden `website` field gets a fake id and nothing is kept; more than
 `APP_HOURLY_MESSAGE_LIMIT` (30) messages in the last hour in total answers `429`; the kind's own
 `problems()` decide `422` (limits, email required for content requests, control characters,
 spam-text rules in `app/domain/spam.py`); otherwise the message is stamped with an id and the
-time and saved to the kind's own table. Errors use the AIP-193 shape. What a visitor typed is
+time and saved to the kind's own table. Errors are `application/problem+json` (RFC 9457, as in tax-service), with `violations` naming each refused field. What a visitor typed is
 never echoed back or logged (a failed save is re-raised without the driver's text, bodies over
 `APP_MAX_BODY_BYTES` get `413`, and any unexpected error logs only its class).
 
@@ -156,7 +156,7 @@ Request flow: `Connexion -> generated handler -> request adapter -> port -> serv
    port (`application/ports/`), and hand it to the service in `build_adapters()`.
 
 Raise `DomainError` subclasses from `app/domain/errors.py` for business
-failures; `app/adapters/inbound/http_errors.py` maps them to RFC 7807 problem responses.
+failures; `app/adapters/inbound/http_errors.py` maps them to RFC 9457 problem responses.
 
 ## Scheduled jobs
 

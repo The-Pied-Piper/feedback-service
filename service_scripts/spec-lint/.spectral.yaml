@@ -28,6 +28,3 @@ rules:
   aep-133-response-body: "off"
   # Same reason: a create call here returns a receipt, not a resource addressed by an id parameter.
   aep-133-id-parameter: "off"
-  # The rule flags ErrorResponse's top-level `properties` as lacking a type; it is the schema's own
-  # property list, and the error object under it is a typed object (a false positive).
-  aep-193-error-response-schema: "off"

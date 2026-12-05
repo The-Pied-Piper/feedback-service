@@ -206,39 +206,39 @@ components:
     BadRequest:
       description: The request does not match the spec; the message names the field.
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/Error"
     Unprocessable:
       description: The message was refused; the violations name the field and say why in plain words.
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/Error"
     TooLarge:
       description: "The request body is larger than any message can be."
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/Error"
     ServerError:
       description: "Something went wrong on our side; nothing was kept."
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/Error"
     Unavailable:
       description: "The message could not be kept right now. Try again later."
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/Error"
     TooManyMessages:
       description: Too many messages arrived in the last hour. Try again later.
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/Error"
   schemas:
     BugReportInput:
       type: object
@@ -343,39 +343,41 @@ components:
         id:
           type: string
           format: uuid
-    ErrorResponse:
+    Error:
       type: object
-      description: The error shape of Google AIP-193.
-      required: [error]
+      description: >-
+        Problem details, RFC 9457. What the visitor typed is never repeated in any field.
+      required: [type, title, status, detail]
       properties:
-        error:
-          type: object
-          required: [code, status, message]
-          properties:
-            code:
-              type: integer
-            status:
-              type: string
-            message:
-              type: string
-            details:
-              type: array
-              items:
-                type: object
-                required: ["@type"]
-                properties:
-                  "@type":
-                    type: string
-                  fieldViolations:
-                    type: array
-                    items:
-                      type: object
-                      required: [field, description]
-                      properties:
-                        field:
-                          type: string
-                        description:
-                          type: string
+        type:
+          type: string
+          format: uri-reference
+          description: Identifies the kind of problem.
+          example: "/problems/invalid-argument"
+        title:
+          type: string
+          example: Invalid argument
+        status:
+          type: integer
+          minimum: 100
+          maximum: 599
+          example: 422
+        detail:
+          type: string
+          example: Please remove the links and try again.
+        violations:
+          type: array
+          description: The fields that were refused, each with the reason in plain words.
+          items:
+            type: object
+            required: [field, description]
+            properties:
+              field:
+                type: string
+                example: message
+              description:
+                type: string
+                example: Please remove the links and try again.
     StatusOutput:
       type: object
       required: [status]
