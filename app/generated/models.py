@@ -101,41 +101,35 @@ class FeedbackReceipt(BaseModel):
     id: UUID
 
 
-class FieldViolation(BaseModel):
+class Violation(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
     )
-    field: str
-    description: str
-
-
-class Detail(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    field_type: Annotated[str, Field(alias="@type")]
-    field_violations: Annotated[list[FieldViolation] | None, Field(alias="fieldViolations")] = None
+    field: Annotated[str, Field(examples=["message"])]
+    description: Annotated[str, Field(examples=["Please remove the links and try again."])]
 
 
 class Error(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    code: int
-    status: str
-    message: str
-    details: list[Detail] | None = None
-
-
-class ErrorResponse(BaseModel):
     """
-    The error shape of Google AIP-193.
+    Problem details, RFC 9457. What the visitor typed is never repeated in any field.
     """
 
     model_config = ConfigDict(
         populate_by_name=True,
     )
-    error: Error
+    type: Annotated[
+        str,
+        Field(
+            description="Identifies the kind of problem.", examples=["/problems/invalid-argument"]
+        ),
+    ]
+    title: Annotated[str, Field(examples=["Invalid argument"])]
+    status: Annotated[int, Field(examples=[422], ge=100, le=599)]
+    detail: Annotated[str, Field(examples=["Please remove the links and try again."])]
+    violations: Annotated[
+        list[Violation] | None,
+        Field(description="The fields that were refused, each with the reason in plain words."),
+    ] = None
 
 
 class StatusOutput(BaseModel):

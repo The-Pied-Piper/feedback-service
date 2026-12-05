@@ -67,8 +67,7 @@ def post(client: TestClient, path: str, body: dict[str, Any]) -> Any:
 
 
 def violation_fields(response: Any) -> list[str]:
-    details = response.json()["error"]["details"]
-    return [v["field"] for d in details for v in d["fieldViolations"]]
+    return [v["field"] for v in response.json()["violations"]]
 
 
 KINDS = [
@@ -113,7 +112,7 @@ def test_a_message_is_required_and_the_error_names_it(client: TestClient, path: 
     response = post(client, path, body)
 
     assert response.status_code == 400
-    assert response.json()["error"]["status"] == "INVALID_ARGUMENT"
+    assert response.json()["type"] == "/problems/invalid-argument"
     assert violation_fields(response) == ["message"]
 
 
@@ -147,7 +146,7 @@ def test_the_body_must_be_json(client: TestClient) -> None:
     )
 
     assert response.status_code == 415
-    assert response.json()["error"]["code"] == 415
+    assert response.json()["status"] == 415
 
 
 def test_a_body_that_is_not_json_text_is_a_400(client: TestClient) -> None:
@@ -156,7 +155,7 @@ def test_a_body_that_is_not_json_text_is_a_400(client: TestClient) -> None:
     )
 
     assert response.status_code == 400
-    assert response.json()["error"]["status"] == "INVALID_ARGUMENT"
+    assert response.json()["type"] == "/problems/invalid-argument"
 
 
 def test_a_message_the_rules_refuse_is_a_422_with_the_field_and_a_reason(
@@ -167,11 +166,13 @@ def test_a_message_the_rules_refuse_is_a_422_with_the_field_and_a_reason(
     )
 
     assert response.status_code == 422
-    error = response.json()["error"]
-    assert error["code"] == 422
-    assert error["message"] == "Please remove the links and try again."
-    assert error["details"][0]["@type"] == "type.googleapis.com/google.rpc.BadRequest"
-    assert error["details"][0]["fieldViolations"] == [
+    assert response.headers["content-type"] == "application/problem+json"
+    error = response.json()
+    assert error["status"] == 422
+    assert error["type"] == "/problems/invalid-argument"
+    assert error["title"] == "Invalid argument"
+    assert error["detail"] == "Please remove the links and try again."
+    assert error["violations"] == [
         {"field": "message", "description": "Please remove the links and try again."}
     ]
     assert writer.saved == []
@@ -205,7 +206,7 @@ def test_the_cap_answers_429_across_all_kinds(client: TestClient, writer: Memory
     response = post(client, *KINDS[3])
 
     assert response.status_code == 429
-    assert response.json()["error"]["status"] == "RESOURCE_EXHAUSTED"
+    assert response.json()["type"] == "/problems/resource-exhausted"
     assert len(writer.saved) == LIMIT
 
 
@@ -242,9 +243,7 @@ def test_a_refusal_never_repeats_what_was_sent(client: TestClient) -> None:
         assert response.status_code == 400
         assert secret not in response.text
     assert (
-        post(client, "/general-messages", {"message": secret, "extra": 1}).json()["error"][
-            "message"
-        ]
+        post(client, "/general-messages", {"message": secret, "extra": 1}).json()["detail"]
         == "extra is not a field of this form."
     )
 
@@ -274,7 +273,7 @@ def test_a_body_that_is_not_utf8_is_a_400_and_is_not_logged(
         )
 
     assert response.status_code == 400
-    assert response.json()["error"]["status"] == "INVALID_ARGUMENT"
+    assert response.json()["type"] == "/problems/invalid-argument"
     assert SECRET not in json.dumps([r.getMessage() for r in caplog.records])
     assert SECRET not in caplog.text
 
@@ -287,7 +286,7 @@ def test_a_body_over_the_size_cap_is_a_413(client: TestClient, writer: MemoryWri
     )
 
     assert response.status_code == 413
-    assert response.json()["error"]["code"] == 413
+    assert response.json()["status"] == 413
     assert writer.saved == []
 
 
@@ -319,7 +318,7 @@ def test_an_unexpected_failure_is_a_500_in_the_error_shape_and_logs_only_its_cla
         )
 
     assert response.status_code == 500
-    assert response.json()["error"]["status"] == "INTERNAL"
+    assert response.json()["type"] == "/problems/internal"
     assert SECRET not in response.text
     assert SECRET not in caplog.text
     assert "private@example.ca" not in caplog.text
@@ -334,7 +333,7 @@ def test_a_store_that_cannot_save_is_a_503_naming_nothing_sent(
         response = post(client, "/general-messages", {"message": SECRET})
 
     assert response.status_code == 503
-    assert response.json()["error"]["status"] == "UNAVAILABLE"
+    assert response.json()["type"] == "/problems/unavailable"
     assert SECRET not in caplog.text
 
 
@@ -358,7 +357,7 @@ def test_json_nested_far_too_deep_is_a_400_not_a_500(client: TestClient) -> None
     )
 
     assert response.status_code == 400
-    assert response.json()["error"]["status"] == "INVALID_ARGUMENT"
+    assert response.json()["type"] == "/problems/invalid-argument"
 
 
 def test_a_content_length_padded_with_thousands_of_zeros_is_a_413_not_a_500(
@@ -371,7 +370,7 @@ def test_a_content_length_padded_with_thousands_of_zeros_is_a_413_not_a_500(
     )
 
     assert response.status_code == 413
-    assert response.json()["error"]["code"] == 413
+    assert response.json()["status"] == 413
 
 
 def test_a_padded_content_length_with_a_trailing_tab_is_a_413_not_a_500(
