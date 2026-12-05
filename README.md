@@ -75,8 +75,14 @@ a filled hidden `website` field gets a fake id and nothing is kept; more than
 `problems()` decide `422` (limits, email required for content requests, control characters,
 spam-text rules in `app/domain/spam.py`); otherwise the message is stamped with an id and the
 time and saved to the kind's own table. Errors are `application/problem+json` (RFC 9457, as in tax-service), with `violations` naming each refused field. What a visitor typed is
-never echoed back or logged (a failed save is re-raised without the driver's text, bodies over
-`APP_MAX_BODY_BYTES` get `413`, and any unexpected error logs only its class).
+never echoed back (a failed save is re-raised without the driver's text, bodies over
+`APP_MAX_BODY_BYTES` get `413`, and any unexpected error logs only its class). Valid messages are
+never logged. Every refused request (400, 413, 415, 422, 429) writes one warning from the
+`app.refusals` logger, so probing of the form is noticed: the status, problem type and path, and
+for each refused field its name, the reason and the rejected text cut to 200 characters. The record
+is one JSON document, so line breaks and other control characters in the input are escaped and
+cannot forge a record. Email addresses are never logged, only that the field was refused and why;
+for a `413` only the size is logged.
 
 ## Keeping, removing and reading messages
 
@@ -84,7 +90,7 @@ never echoed back or logged (a failed save is re-raised without the driver's tex
   (nightly, midnight UTC), deletes messages older than 365 days from all four tables.
 - **Remove my data.** `POST /data-removal-requests` with an `email` runs `RemoveFeedbackByEmail`,
   which deletes every message with that address (any capitalisation) from all four tables, right
-  away. There are no backups, so they are gone. The request is not stored or logged, no email is
+  away. There are no backups, so they are gone. The request is not stored, its email is not logged, and no email is
   sent, and the answer is always `200 {"status": "done"}` whether or not anything matched. The
   hidden `website` field and the hourly cap apply as on the receive endpoints; if the delete itself
   fails the answer is `503`, never "done". Messages sent without an email cannot be linked to

@@ -221,13 +221,12 @@ def test_the_trap_still_looks_like_success_when_the_cap_is_reached(
     assert response.status_code == 201
 
 
-def test_what_was_sent_is_never_logged(
+def test_a_valid_message_and_an_email_are_never_logged(
     client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     secret = "my-secret-sentence-about-my-salary"
     with caplog.at_level("DEBUG"):
         post(client, "/general-messages", {"message": secret, "email": "private@example.ca"})
-        post(client, "/general-messages", {"message": secret * 200})
         post(client, "/general-messages", {"message": secret, "extra": 1})
 
     logged = json.dumps([record.getMessage() for record in caplog.records])

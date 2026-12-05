@@ -346,7 +346,8 @@ components:
     Error:
       type: object
       description: >-
-        Problem details, RFC 9457. What the visitor typed is never repeated in any field.
+        Problem details, RFC 9457. What the visitor typed is never repeated in any field. The
+        service logs refused input for its own operators; it is never sent back.
       required: [type, title, status, detail]
       properties:
         type:

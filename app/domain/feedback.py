@@ -53,9 +53,9 @@ def _text_problems(
     if value is None:
         return [Problem(field, f"Please fill in {label}.")] if required else []
     if len(value) > maximum:
-        return [Problem(field, f"Please keep {label} under {maximum} characters.")]
+        return [Problem(field, f"Please keep {label} under {maximum} characters.", value)]
     if _has_forbidden_character(value):
-        return [Problem(field, f"Please remove the special characters from {label}.")]
+        return [Problem(field, f"Please remove the special characters from {label}.", value)]
     return []
 
 
@@ -67,7 +67,7 @@ def _free_text_problems(
     if found or value is None:
         return found
     reason = spam_reason(value)
-    return [Problem(field, reason)] if reason else []
+    return [Problem(field, reason, value)] if reason else []
 
 
 def _email_problems(value: str | None, *, required: bool) -> list[Problem]:
