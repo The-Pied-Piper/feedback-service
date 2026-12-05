@@ -12,12 +12,11 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
-from dataclasses import field as dataclass_field
 
 from app.domain.feedback import PRIVATE_FIELDS
+from app.domain.problem import Problem
 
-logger = logging.getLogger("app.refusals")
+logger = logging.getLogger(__name__)
 
 # The statuses that mean "this request was refused". Other errors (404, 409, 5xx) are not.
 REFUSED_STATUSES = frozenset({400, 413, 415, 422, 429})
@@ -26,21 +25,12 @@ MAX_INPUT = 200
 REFUSAL_LOGGED = "refusal_logged"
 
 
-@dataclass(frozen=True)
-class Refused:
-    """One refused field. `rejected` is None when there is no text to show."""
-
-    field: str
-    reason: str
-    rejected: str | None = dataclass_field(default=None, repr=False)
-
-
 def cut(text: str) -> str:
     """At most `MAX_INPUT` characters."""
     return text[:MAX_INPUT]
 
 
-def _entry(refused: Refused) -> dict[str, str]:
+def _entry(refused: Problem) -> dict[str, str]:
     entry = {"field": cut(refused.field), "reason": cut(refused.reason)}
     if refused.rejected is not None and refused.field not in PRIVATE_FIELDS:
         entry["input"] = cut(refused.rejected)
@@ -51,7 +41,7 @@ def log_refusal(
     status: int,
     problem_type: str,
     path: str,
-    refused: list[Refused] | None = None,
+    refused: list[Problem] | None = None,
     detail: str | None = None,
 ) -> None:
     """Write the record. Does nothing for a status that is not a refusal."""

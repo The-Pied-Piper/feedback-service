@@ -78,7 +78,7 @@ time and saved to the kind's own table. Errors are `application/problem+json` (R
 never echoed back (a failed save is re-raised without the driver's text, bodies over
 `APP_MAX_BODY_BYTES` get `413`, and any unexpected error logs only its class). Valid messages are
 never logged. Every refused request (400, 413, 415, 422, 429) writes one warning from the
-`app.refusals` logger, so probing of the form is noticed: the status, problem type and path, and
+`app.adapters.inbound.refusal_log` logger, so probing of the form is noticed: the status, problem type and path, and
 for each refused field its name, the reason and the rejected text cut to 200 characters. The record
 is one JSON document, so line breaks and other control characters in the input are escaped and
 cannot forge a record. Email addresses are never logged, only that the field was refused and why;

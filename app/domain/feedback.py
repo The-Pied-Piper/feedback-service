@@ -23,6 +23,10 @@ BENEFIT_MAX = 500
 ORGANISATION_MAX = 200
 WHERE_IT_APPEARS_MAX = 500
 
+# Fields whose text is private even when it was refused: no `Problem` carries it, and adapters
+# that see a refusal before the domain does (a schema check) must not log it either.
+PRIVATE_FIELDS = frozenset({"email"})
+
 _EMAIL = re.compile(
     r"[^@\s\x00-\x1f\x7f-\x9f]+@[^@\s.\x00-\x1f\x7f-\x9f]+(\.[^@\s.\x00-\x1f\x7f-\x9f]+)+"
 )
@@ -68,11 +72,6 @@ def _free_text_problems(
         return found
     reason = spam_reason(value)
     return [Problem(field, reason, value)] if reason else []
-
-
-# Fields whose text is private even when it was refused: no `Problem` carries it, and adapters
-# that see a refusal before the domain does (a schema check) must not log it either.
-PRIVATE_FIELDS = frozenset({"email"})
 
 
 def _email_problems(value: str | None, *, required: bool) -> list[Problem]:

@@ -18,7 +18,7 @@ from connexion.lifecycle import ConnexionRequest, ConnexionResponse
 from connexion.problem import problem
 from pydantic import ValidationError as PydanticValidationError
 
-from app.adapters.inbound.refusal_log import REFUSAL_LOGGED, Refused, log_refusal
+from app.adapters.inbound.refusal_log import REFUSAL_LOGGED, log_refusal
 from app.application.ports.health import NotReadyError
 from app.domain.errors import (
     ConflictError,
@@ -29,6 +29,7 @@ from app.domain.errors import (
     TooManyMessagesError,
     ValidationError,
 )
+from app.domain.problem import Problem
 
 # Most specific first; DomainError is the fallback.
 _DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
@@ -75,18 +76,25 @@ def register_error_handlers(app: AsyncApp) -> None:
     app.add_error_handler(Exception, _unexpected)
 
 
+# The library wordings known to repeat nothing the sender wrote: the two empty-body messages and
+# the JSON decoder's fixed phrase with a position. Anything else may quote a body, a value or a
+# query name (an email among them), so it is replaced by a fixed sentence.
+_SAFE_DETAIL = re.compile(
+    r"^(?:RequestBody is required|Request body must not be empty"
+    r"|[A-Za-z ]+: line \d+ column \d+ \(char \d+\))$"
+)
+
+
 def _safe_detail(detail: str) -> str:
-    """The library's wording, unless it may quote what was sent. The library quotes values with
-    quotation marks, and a body or an email quoted there could be valid text or private."""
-    if "'" in detail or '"' in detail:
-        return "The request does not match what this endpoint accepts."
-    return detail
+    if _SAFE_DETAIL.match(detail):
+        return detail
+    return "The request does not match what this endpoint accepts."
 
 
 def _log(
     request: ConnexionRequest,
     status: int,
-    refused: list[Refused] | None = None,
+    refused: list[Problem] | None = None,
     detail: str | None = None,
 ) -> None:
     if request.scope.get(REFUSAL_LOGGED):
@@ -115,7 +123,7 @@ def _domain_error(request: ConnexionRequest, exc: Exception) -> ConnexionRespons
         else None
     )
     refused = (
-        [Refused(problem.field, problem.reason, problem.rejected) for problem in exc.problems]
+        [Problem(problem.field, problem.reason, problem.rejected) for problem in exc.problems]
         if isinstance(exc, InvalidFeedbackError)
         else None
     )
@@ -131,15 +139,15 @@ def _problem(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:
     if (found := _TOO_LONG.search(detail)) and _FIELD_NAME.match(found.group(1)):
         field = found.group(1)
         quoted = detail[: found.start()]
-        _log(request, status, [Refused(field, "This is too long.", quoted)])
+        _log(request, status, [Problem(field, "This is too long.", quoted)])
         return error_response(status, f"{field} is too long.", [(field, "This is too long.")])
     if (found := _REQUIRED.match(detail)) and _FIELD_NAME.match(found.group(1)):
         field = found.group(1)
-        _log(request, status, [Refused(field, "This is required.")])
+        _log(request, status, [Problem(field, "This is required.")])
         return error_response(status, f"{field} is required.", [(field, "This is required.")])
     if (found := _UNEXPECTED.match(detail)) and _FIELD_NAME.match(found.group(1)):
         field = found.group(1)
-        _log(request, status, [Refused(field, "Not a field of this form.")])
+        _log(request, status, [Problem(field, "Not a field of this form.")])
         return error_response(
             status, f"{field} is not a field of this form.", [(field, "Not a field of this form.")]
         )
@@ -159,7 +167,7 @@ def _bad_request(request: ConnexionRequest, exc: Exception) -> ConnexionResponse
         (".".join(str(part) for part in e["loc"]) or "value", "This is not valid.") for e in errors
     ]
     refused = [
-        Refused(
+        Problem(
             field,
             reason,
             e["input"] if isinstance(e["input"], str) else type(e["input"]).__name__,
