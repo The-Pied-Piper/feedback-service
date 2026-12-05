@@ -8,14 +8,13 @@ each field and the reason in plain words. What a visitor typed is never put in a
 
 from __future__ import annotations
 
-import json
 import logging
 import re
-from typing import Any
 
 from connexion import AsyncApp
 from connexion.exceptions import ProblemException
 from connexion.lifecycle import ConnexionRequest, ConnexionResponse
+from connexion.problem import problem
 from pydantic import ValidationError as PydanticValidationError
 
 from app.application.ports.health import NotReadyError
@@ -78,16 +77,12 @@ def error_response(
     status: int, detail: str, violations: list[tuple[str, str]] | None = None
 ) -> ConnexionResponse:
     type_, title = _PROBLEMS.get(status, ("about:blank", "Error"))
-    body: dict[str, Any] = {"type": type_, "title": title, "status": status, "detail": detail}
-    if violations:
-        body["violations"] = [
-            {"field": field, "description": description} for field, description in violations
-        ]
-    return ConnexionResponse(
-        status_code=status,
-        content_type="application/problem+json",
-        body=json.dumps(body),
+    ext = (
+        {"violations": [{"field": field, "description": text} for field, text in violations]}
+        if violations
+        else None
     )
+    return problem(status=status, title=title, detail=detail, type=type_, ext=ext)
 
 
 def _domain_error(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:
