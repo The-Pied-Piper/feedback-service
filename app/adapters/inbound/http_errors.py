@@ -18,7 +18,7 @@ from connexion.lifecycle import ConnexionRequest, ConnexionResponse
 from connexion.problem import problem
 from pydantic import ValidationError as PydanticValidationError
 
-from app.adapters.inbound.refusal_log import Refused, log_refusal
+from app.adapters.inbound.refusal_log import REFUSAL_LOGGED, Refused, log_refusal
 from app.application.ports.health import NotReadyError
 from app.domain.errors import (
     ConflictError,
@@ -75,8 +75,12 @@ def register_error_handlers(app: AsyncApp) -> None:
     app.add_error_handler(Exception, _unexpected)
 
 
-def _about_email(detail: str) -> bool:
-    return detail.endswith(" - 'email'")
+def _safe_detail(detail: str) -> str:
+    """The library's wording, unless it may quote what was sent. The library quotes values with
+    quotation marks, and a body or an email quoted there could be valid text or private."""
+    if "'" in detail or '"' in detail:
+        return "The request does not match what this endpoint accepts."
+    return detail
 
 
 def _log(
@@ -85,6 +89,8 @@ def _log(
     refused: list[Refused] | None = None,
     detail: str | None = None,
 ) -> None:
+    if request.scope.get(REFUSAL_LOGGED):
+        return
     type_ = _PROBLEMS.get(status, ("about:blank", ""))[0]
     log_refusal(status, type_, request.url.path, refused, detail)
 
@@ -137,8 +143,7 @@ def _problem(request: ConnexionRequest, exc: Exception) -> ConnexionResponse:
         return error_response(
             status, f"{field} is not a field of this form.", [(field, "Not a field of this form.")]
         )
-    # The library's wording may quote a value; an email's is private, so its wording is not logged.
-    _log(request, status, detail=None if _about_email(detail) else detail)
+    _log(request, status, detail=_safe_detail(detail))
     if status == 415:
         return error_response(status, "Send the message as JSON.")
     # Anything else: never repeat what the visitor sent.

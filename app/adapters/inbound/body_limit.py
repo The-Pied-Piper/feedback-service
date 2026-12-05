@@ -13,7 +13,7 @@ from typing import Any
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.adapters.inbound.refusal_log import log_refusal
+from app.adapters.inbound.refusal_log import REFUSAL_LOGGED, log_refusal
 
 _BODY = json.dumps(
     {
@@ -73,7 +73,9 @@ class BodyLimitMiddleware:
 
     @staticmethod
     def _log(scope: Scope, detail: str) -> None:
-        """The body is never read, so the record has its size and no text."""
+        """The body is never read, so the record has its size and no text. Marks the request so
+        the error handlers, which still run for a body cut short, do not log it a second time."""
+        scope[REFUSAL_LOGGED] = True
         log_refusal(413, "/problems/invalid-argument", str(scope.get("path", "")), detail=detail)
 
     def _declared_too_large(self, declared: bytes) -> bool:

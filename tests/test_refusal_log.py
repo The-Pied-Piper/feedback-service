@@ -99,8 +99,7 @@ def test_a_spec_refusal_logs_the_field_and_the_cut_input(
     entry = record(caplog)["violations"][0]
     assert entry["field"] == "message"
     assert entry["reason"] == "This is too long."
-    assert entry["input"].startswith("'" + "x" * (MAX_INPUT - 1))
-    assert "more characters]" in entry["input"]
+    assert entry["input"] == ("'" + "x" * MAX_INPUT)[:MAX_INPUT]
     assert "x" * (MAX_INPUT + 2) not in caplog.text
 
 
@@ -216,3 +215,41 @@ def test_an_error_that_is_not_a_refusal_is_not_logged(caplog: pytest.LogCaptureF
         log_refusal(503, "/problems/unavailable", "/x", detail="down")
 
     assert records(caplog) == []
+
+
+@pytest.mark.parametrize("path", ["/general-messages", "/data-removal-requests"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        '"private@example.ca"',
+        '[{"message": "VALIDSECRET", "email": "private@example.ca"}]',
+        '"{\\"message\\": \\"VALIDSECRET\\", \\"email\\": \\"private@example.ca\\"}"',
+    ],
+)
+def test_a_body_that_is_not_an_object_logs_no_text_from_it(
+    client: TestClient, caplog: pytest.LogCaptureFixture, path: str, body: str
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        response = client.post(
+            f"{BASE}{path}", content=body, headers={"content-type": "application/json"}
+        )
+
+    assert response.status_code == 400
+    assert len(records(caplog)) == 1
+    assert "private@example.ca" not in caplog.text
+    assert "VALIDSECRET" not in caplog.text
+
+
+def test_a_body_longer_than_its_declared_length_is_logged_once_as_a_413(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    chunk = b'{"message": "' + b"x" * 30000
+    with caplog.at_level(logging.DEBUG):
+        response = client.post(
+            f"{BASE}/general-messages",
+            content=iter([chunk] * 7),
+            headers={"content-type": "application/json", "content-length": "100"},
+        )
+
+    assert response.status_code == 413
+    assert record(caplog)["status"] == 413

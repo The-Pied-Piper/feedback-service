@@ -1,6 +1,6 @@
 """One warning-level log record for every refused request, so probing of the form is noticed.
 
-A refused request is invalid input, not user data (Umar, 2026-12-05), so what was refused is
+A refused request is invalid input, not user data so what was refused is
 logged: the status, the problem type, the path, and for each refused field its name, the reason
 and the rejected text cut to `MAX_INPUT` characters. A request that was accepted is never logged
 here. The record is one JSON document inside the message, so a quote, a line break or any other
@@ -13,14 +13,17 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+
+from app.domain.feedback import PRIVATE_FIELDS
 
 logger = logging.getLogger("app.refusals")
 
 # The statuses that mean "this request was refused". Other errors (404, 409, 5xx) are not.
 REFUSED_STATUSES = frozenset({400, 413, 415, 422, 429})
 MAX_INPUT = 200
-# Fields whose value is private even when it was refused.
-WITHHELD_FIELDS = frozenset({"email"})
+# Set in the ASGI scope by whoever logged the refusal first, so a request is logged once.
+REFUSAL_LOGGED = "refusal_logged"
 
 
 @dataclass(frozen=True)
@@ -29,19 +32,17 @@ class Refused:
 
     field: str
     reason: str
-    rejected: str | None = None
+    rejected: str | None = dataclass_field(default=None, repr=False)
 
 
 def cut(text: str) -> str:
-    """At most `MAX_INPUT` characters; a longer text ends with how much was left out."""
-    if len(text) <= MAX_INPUT:
-        return text
-    return f"{text[:MAX_INPUT]}[+{len(text) - MAX_INPUT} more characters]"
+    """At most `MAX_INPUT` characters."""
+    return text[:MAX_INPUT]
 
 
 def _entry(refused: Refused) -> dict[str, str]:
     entry = {"field": cut(refused.field), "reason": cut(refused.reason)}
-    if refused.rejected is not None and refused.field not in WITHHELD_FIELDS:
+    if refused.rejected is not None and refused.field not in PRIVATE_FIELDS:
         entry["input"] = cut(refused.rejected)
     return entry
 
