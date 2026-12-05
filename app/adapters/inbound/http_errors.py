@@ -86,7 +86,7 @@ _SAFE_DETAIL = re.compile(
 
 
 def _safe_detail(detail: str) -> str:
-    if _SAFE_DETAIL.match(detail):
+    if _SAFE_DETAIL.fullmatch(detail):
         return detail
     return "The request does not match what this endpoint accepts."
 
