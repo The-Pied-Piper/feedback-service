@@ -52,7 +52,7 @@ genson==1.4.0
     # via datamodel-code-generator
 greenlet==3.5.6
     # via sqlalchemy
-grimp==3.19
+grimp==3.20
     # via import-linter
 h11==0.16.0
     # via
@@ -71,7 +71,7 @@ idna==3.20
     #   anyio
     #   httpx
     #   requests
-import-linter==2.16
+import-linter==2.17
     # via -r requirements-dev.in
 inflect==7.6.0
     # via datamodel-code-generator
