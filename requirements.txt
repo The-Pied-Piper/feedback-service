@@ -106,7 +106,7 @@ s3transfer==0.19.3
     # via boto3
 six==1.17.0
     # via python-dateutil
-sqlalchemy[asyncio]==2.1.9
+sqlalchemy[asyncio]==2.1.10
     # via
     #   -r requirements.in
     #   alembic
