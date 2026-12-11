@@ -222,7 +222,7 @@ swagger-ui-bundle==1.1.0
     # via connexion
 typeguard==4.6.0
     # via inflect
-types-boto3[secretsmanager]==1.44.15
+types-boto3[secretsmanager]==1.44.20
     # via -r requirements-dev.in
 types-boto3-secretsmanager==1.44.2
     # via types-boto3
