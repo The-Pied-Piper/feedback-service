@@ -46,7 +46,7 @@ click==8.5.1
     #   uvicorn
 connexion[swagger-ui,uvicorn]==3.3.0
     # via -r requirements.in
-datamodel-code-generator==0.101.0
+datamodel-code-generator==0.109.0
     # via -r tools/service_gen/requirements.in
 genson==1.4.0
     # via datamodel-code-generator
@@ -147,14 +147,14 @@ platformdirs==4.14.5
     # via black
 pluggy==1.7.0
     # via pytest
-pydantic==2.14.3
+pydantic==2.14.4
     # via
     #   -r requirements.in
     #   datamodel-code-generator
     #   openapi-schema-validator
     #   openapi-spec-validator
     #   pydantic-settings
-pydantic-core==2.50.4
+pydantic-core==2.50.5
     # via pydantic
 pydantic-settings==2.16.3
     # via
