@@ -17,9 +17,9 @@ attrs==26.1.0
     # via
     #   jsonschema
     #   referencing
-boto3==1.44.15
+boto3==1.44.16
     # via -r requirements.in
-botocore==1.44.15
+botocore==1.44.18
     # via
     #   boto3
     #   s3transfer
