@@ -125,7 +125,7 @@ def test_something_that_is_not_an_address_is_a_422_naming_email(
     response = remove(client, {"email": "not an address"})
 
     assert response.status_code == 422
-    fields = [v["field"] for d in response.json()["error"]["details"] for v in d["fieldViolations"]]
+    fields = [v["field"] for v in response.json()["violations"]]
     assert fields == ["email"]
     assert "not an address" not in response.text
     assert store.deleted_for == []

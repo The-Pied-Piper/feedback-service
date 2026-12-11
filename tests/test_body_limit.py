@@ -60,7 +60,7 @@ async def test_a_declared_length_over_the_limit_is_refused_unread() -> None:
 
     assert status(sent) == 413
     assert read == 0
-    assert json.loads(sent[1]["body"])["error"]["code"] == 413
+    assert json.loads(sent[1]["body"])["status"] == 413
 
 
 async def test_a_length_padded_with_zeros_is_refused_not_passed_on() -> None:

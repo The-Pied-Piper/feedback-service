@@ -23,6 +23,10 @@ BENEFIT_MAX = 500
 ORGANISATION_MAX = 200
 WHERE_IT_APPEARS_MAX = 500
 
+# Fields whose text is private even when it was refused: no `Problem` carries it, and adapters
+# that see a refusal before the domain does (a schema check) must not log it either.
+PRIVATE_FIELDS = frozenset({"email"})
+
 _EMAIL = re.compile(
     r"[^@\s\x00-\x1f\x7f-\x9f]+@[^@\s.\x00-\x1f\x7f-\x9f]+(\.[^@\s.\x00-\x1f\x7f-\x9f]+)+"
 )
@@ -53,9 +57,9 @@ def _text_problems(
     if value is None:
         return [Problem(field, f"Please fill in {label}.")] if required else []
     if len(value) > maximum:
-        return [Problem(field, f"Please keep {label} under {maximum} characters.")]
+        return [Problem(field, f"Please keep {label} under {maximum} characters.", value)]
     if _has_forbidden_character(value):
-        return [Problem(field, f"Please remove the special characters from {label}.")]
+        return [Problem(field, f"Please remove the special characters from {label}.", value)]
     return []
 
 
@@ -67,7 +71,7 @@ def _free_text_problems(
     if found or value is None:
         return found
     reason = spam_reason(value)
-    return [Problem(field, reason)] if reason else []
+    return [Problem(field, reason, value)] if reason else []
 
 
 def _email_problems(value: str | None, *, required: bool) -> list[Problem]:
@@ -75,7 +79,7 @@ def _email_problems(value: str | None, *, required: bool) -> list[Problem]:
         "email", "your email address", value, maximum=EMAIL_MAX, required=required
     )
     if found or value is None:
-        return found
+        return [Problem(problem.field, problem.reason) for problem in found]
     # One line, no whitespace or control characters; a local part, one "@", a dotted domain.
     if not _EMAIL.fullmatch(value):
         return [Problem("email", "Please check your email address.")]
