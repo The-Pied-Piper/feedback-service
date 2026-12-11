@@ -134,7 +134,7 @@ tests/
 requirements.txt               runtime deps; requirements-dev.txt adds test/lint tooling;
                                requirements-lambda.txt adds the Lambda runtime client (`jobs` image only)
 Dockerfile                     `dev` target (tools, bind mount), `prod` (slim), and `jobs` (job runner)
-compose.yaml                   app + postgres:16
+compose.yaml                   app + postgres:19
 dev.sh, scripts/               dev.sh dispatches to scripts/<command>.sh (template-owned)
 service_scripts/               your own commands, same shape; dev.sh runs <command>.sh from here if scripts/ has none
 tools/service_gen/             the code generator (template-owned; see Upgrading)
