@@ -1,11 +1,11 @@
 -r requirements.in
 -r tools/service_gen/requirements.in
 httpx>=0.27
-import-linter>=2.0
+import-linter>=2.17
 mypy>=1.11
 openapi-spec-validator>=0.7
 pytest>=8.3
-pytest-asyncio>=0.24
+pytest-asyncio>=1.5.0
 ruff>=0.17.6
 types-pyyaml
 types-boto3[secretsmanager]>=1.35
