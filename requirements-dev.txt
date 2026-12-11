@@ -212,7 +212,7 @@ six==1.17.0
     # via
     #   python-dateutil
     #   rfc3339-validator
-sqlalchemy[asyncio]==2.1.9
+sqlalchemy[asyncio]==2.1.10
     # via
     #   -r requirements.in
     #   alembic
